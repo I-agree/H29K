@@ -111,7 +111,34 @@ echo "✅ MPD curl seek 补丁已注入: $MPD_FEED/patches/"
 # =================================================================================
 
 # =================================================================================
-# 4. 🎯 系统防火墙增强版（openwrt-sonic-fullcone）
+# 4. 🎯 upmpdcli：把进度位置纳入 LastChange 事件推送
+#    （修手机端只订阅事件、不轮询 GetPositionInfo 导致的播放时间冻结）
+# =================================================================================
+UPMPD_FEED="feeds/packages/sound/upmpdcli"
+UPMPD_FEED_COMPILED="package/feeds/packages/upmpdcli"
+UPMPD_PATCH="$(pwd)/package/upmpdcli/extras/001-avtransport-position-event.patch"
+
+if [ ! -f "$UPMPD_FEED/Makefile" ]; then
+	echo "⚠️ 未找到 $UPMPD_FEED/Makefile，跳过 upmpdcli 进度事件补丁"
+elif [ ! -f "$UPMPD_PATCH" ]; then
+	echo "❌ 未找到补丁 $UPMPD_PATCH（diy-part1 的 download_and_check 可能失败了）"
+else
+	mkdir -p "$UPMPD_FEED/patches"
+	cp "$UPMPD_PATCH" "$UPMPD_FEED/patches/"
+
+	# package/feeds/* 若是实体目录（非软链），补丁目录要再放一份
+	if [ -d "$UPMPD_FEED_COMPILED" ] && [ ! -L "$UPMPD_FEED_COMPILED" ]; then
+		mkdir -p "$UPMPD_FEED_COMPILED/patches"
+		cp "$UPMPD_PATCH" "$UPMPD_FEED_COMPILED/patches/"
+	fi
+
+	echo "✅ upmpdcli 进度事件补丁已注入: $UPMPD_FEED/patches/"
+fi
+
+# =================================================================================
+
+# =================================================================================
+# 5. 🎯 系统防火墙增强版（openwrt-sonic-fullcone）
 # =================================================================================
 # 一键应用所有补丁（适用于6.6、6.12、6.18）
 # 全锥形 NAT（Full Cone NAT），无需额外勾选，fullcone 编译进现有 nft_masq.ko / xt_MASQUERADE.ko 模块
