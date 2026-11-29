@@ -1,39 +1,27 @@
 #!/bin/sh
-# 06_h29k_earlynet —— 把"现场取证通道"提到 netifd 之前
-# 目的：PHY link up（内核 ~13.8s）起，无论后面哪个用户态进程卡死，
-#       PC 都能收到心跳 / 进程出生 / 停滞快照，并且还能 SSH 登进去看 wchan。
-# 前提：PC 网卡静态 192.168.1.121/24（不再依赖板子的 DHCP），抓包过滤 udp.port==9999
-# 由 /etc/preinit 按文件名顺序 source，本文件只 setup 一次
+# 06_h29k_earlynet (v4a「归因版」) —— 不建桥、不碰 eth0
+# 上一版(v3)在 preinit 里先 ip link add br-lan / ip link set eth0 master br-lan，
+# 再起哨兵；实测那一版开机后板子零帧、零 ARP、零 9999 → 哨兵根本没启动成，
+# 说明那几步 ip 把 preinit 挡住了。这一版只保留三件事，用来做单变量归因：
+#   1) UDP 哨兵（优先启动，任何步骤都不许排在它前面）
+#   2) dropbear（后台，-R 现场生成 host key）
+#   3) hung_task 超时降到 15s
+# 注意：没有 ip，就没有 br-lan 上的 192.168.1.1，哨兵要等 netifd 把 br-lan 起来
+#       之后才发得出去（正常约内核 11.8s，PHY link 13.8s 后才真能上线）。
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
 PC=192.168.1.121
 PORT=9999
-BR=br-lan
-IF=eth0
 
 [ -e /tmp/.h29k_earlynet ] && return 0
 touch /tmp/.h29k_earlynet
+echo "<6>H29K-06: enter (v4a no-bridge)" > /dev/kmsg
 
-# ---- 1) 先把 LAN 建起来 ---- 
-# netifd 起来时会接管这个已存在的 br-lan；即使 netifd 卡死，LAN 也是通的
-ip link add name $BR type bridge 2>/dev/null
-ip link set $IF master $BR 2>/dev/null
-ip addr add 192.168.1.1/24 dev $BR 2>/dev/null
-ip link set $BR up 2>/dev/null
-
-# ---- 2) 拉起 SSH ---- 
-# -R 现场生成 host key，不依赖 /etc/dropbear；必须放后台：initramfs 阶段熵池可能不足，
-#   -R 生成 key 会卡在 getrandom()，前台调用会把整个 preinit 拖住
-( /usr/sbin/dropbear -R -p 2222 -P /tmp/dropbear.pid >/dev/null 2>&1 & )
-
-# ---- 2.5) 把 hung_task 超时从 120s 收到 15s ---- 
-# 任何 D 状态卡住 >15s 的任务会被内核点名（带调用栈），落到 dmesg，由下面快照转发
+# hung_task 超时 120s -> 15s，D 状态卡住的任务会被点名并带调用栈
 echo 15 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
 
-# ---- 3) 哨兵 ---- 
-# 3.1 进程出生 = "用户态走到哪一步"的直接证据，最后一条 NEW 就是卡死前拉起的那个
-# 3.2 心跳每 2s 一次，心跳停在哪个 t，就是卡死时刻
-# 3.3 uptime>25s 且 dnsmasq 还不在 → 判定停滞，每 5s 发一次 wchan/ip/brctl 快照
+# ---- 哨兵：必须先起 ----
+# NEW  = 进程出生（用户态走到哪一步）；HB = 2s 心跳；停滞时补 WCHAN/STATE/PS/KLOG
 (
         prev=" "
         tick=0
@@ -52,7 +40,11 @@ echo 15 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
                 if [ $((tick % 2)) = 0 ]; then
                         d=0
                         pidof dnsmasq >/dev/null 2>&1 && d=1
-                        echo "HB t=$up dnsmasq=$d ssh=$(pidof dropbear >/dev/null 2>&1 && echo 1 || echo 0)" | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                        echo "HB t=$up dnsmasq=$d ssh=$(pidof dropbear >/dev/null 2>&1 && echo 1 || echo 0)" \
+                                | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                        if [ $((tick % 60)) = 0 ]; then
+                                echo "<6>H29K-06: alive t=$up dnsmasq=$d" > /dev/kmsg
+                        fi
                         if [ "$up" -gt 25 ] && [ "$d" = 0 ]; then
                                 if [ ! -e /tmp/.h29k_sysrq_done ]; then
                                         touch /tmp/.h29k_sysrq_done
@@ -77,3 +69,8 @@ echo 15 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
                 sleep 1
         done
 ) &
+
+# ---- SSH：必须后台，initramfs 熵池可能不足，-R 会卡 getrandom ----
+( /usr/sbin/dropbear -R -p 2222 -P /tmp/dropbear.pid >/dev/null 2>&1 & )
+
+echo "<6>H29K-06: armed (sentinel+dropbear, no ip)" > /dev/kmsg
