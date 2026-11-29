@@ -25,6 +25,10 @@ ip link set $BR up 2>/dev/null
 # -R 现场生成 host key，不依赖 /etc/dropbear；监听 0.0.0.0，地址一出现就能连
 /usr/sbin/dropbear -R -p 2222 -P /tmp/dropbear.pid >/dev/null 2>&1
 
+# ---- 2.5) 把 hung_task 超时从 120s 收到 15s ---- 
+# 任何 D 状态卡住 >15s 的任务会被内核点名（带调用栈），落到 dmesg，由下面快照转发
+echo 15 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
+
 # ---- 3) 哨兵 ---- 
 # 3.1 进程出生 = "用户态走到哪一步"的直接证据，最后一条 NEW 就是卡死前拉起的那个
 # 3.2 心跳每 2s 一次，心跳停在哪个 t，就是卡死时刻
@@ -49,6 +53,10 @@ ip link set $BR up 2>/dev/null
                         pidof dnsmasq >/dev/null 2>&1 && d=1
                         echo "HB t=$up dnsmasq=$d" | nc -u -w1 $PC $PORT >/dev/null 2>&1
                         if [ "$up" -gt 25 ] && [ "$d" = 0 ]; then
+                                if [ ! -e /tmp/.h29k_sysrq_done ]; then
+                                        touch /tmp/.h29k_sysrq_done
+                                        echo w > /proc/sysrq-trigger 2>/dev/null
+                                fi
                                 for q in /proc/[0-9]*; do
                                         w=$(cat $q/wchan 2>/dev/null)
                                         case "$w" in
@@ -60,6 +68,8 @@ ip link set $BR up 2>/dev/null
                                 echo "STATE t=$up ip=[$(ip -br addr 2>/dev/null | tr '\n' ';')] br=[$(brctl show 2>/dev/null | tr '\n' ';')]" \
                                         | nc -u -w1 $PC $PORT >/dev/null 2>&1
                                 echo "PS t=$up [$(ps w 2>/dev/null | tail -n +2 | awk '{print $1"_"$4"_"$5}' | tr '\n' ';')]" \
+                                        | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                                echo "KLOG t=$up [$(dmesg 2>/dev/null | tail -40 | tr '\n' '~' | tail -c 1800)]" \
                                         | nc -u -w1 $PC $PORT >/dev/null 2>&1
                         fi
                 fi
