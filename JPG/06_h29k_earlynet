@@ -22,8 +22,9 @@ ip addr add 192.168.1.1/24 dev $BR 2>/dev/null
 ip link set $BR up 2>/dev/null
 
 # ---- 2) 拉起 SSH ---- 
-# -R 现场生成 host key，不依赖 /etc/dropbear；监听 0.0.0.0，地址一出现就能连
-/usr/sbin/dropbear -R -p 2222 -P /tmp/dropbear.pid >/dev/null 2>&1
+# -R 现场生成 host key，不依赖 /etc/dropbear；必须放后台：initramfs 阶段熵池可能不足，
+#   -R 生成 key 会卡在 getrandom()，前台调用会把整个 preinit 拖住
+( /usr/sbin/dropbear -R -p 2222 -P /tmp/dropbear.pid >/dev/null 2>&1 & )
 
 # ---- 2.5) 把 hung_task 超时从 120s 收到 15s ---- 
 # 任何 D 状态卡住 >15s 的任务会被内核点名（带调用栈），落到 dmesg，由下面快照转发
@@ -51,7 +52,7 @@ echo 15 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
                 if [ $((tick % 2)) = 0 ]; then
                         d=0
                         pidof dnsmasq >/dev/null 2>&1 && d=1
-                        echo "HB t=$up dnsmasq=$d" | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                        echo "HB t=$up dnsmasq=$d ssh=$(pidof dropbear >/dev/null 2>&1 && echo 1 || echo 0)" | nc -u -w1 $PC $PORT >/dev/null 2>&1
                         if [ "$up" -gt 25 ] && [ "$d" = 0 ]; then
                                 if [ ! -e /tmp/.h29k_sysrq_done ]; then
                                         touch /tmp/.h29k_sysrq_done
