@@ -154,6 +154,7 @@ download_and_check "${BASE_URL}/package/upmpdcli/extras/001-avtransport-position
 download_and_check "${BASE_URL}/package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch" "package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch"
 download_and_check "${BASE_URL}/diag/05_h29k_trace" "files/lib/preinit/05_h29k_trace"
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/991-netconsole-defer-init.patch" "target/linux/rockchip/patches-6.18/991-netconsole-defer-init.patch"
+download_and_check "${BASE_URL}/JPG/06_h29k_earlynet.06_h29k_earlynet" "files/lib/preinit/06_h29k_earlynet"
 
 # --- 统一拉取应用层开机 LOGO 组 ---
 for i in 1 2 3; do
