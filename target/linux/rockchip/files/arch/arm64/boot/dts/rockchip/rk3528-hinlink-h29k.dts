@@ -581,7 +581,8 @@
 	dr_mode = "host";
 	pinctrl-names = "default";
 	pinctrl-0 = <&wwan_rst_pin>;
-	reset-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_LOW>;
+	wwan-reset-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_LOW>;
+	wwan-reset-assert-us = <500000>;
 	status = "okay";
 };
 
