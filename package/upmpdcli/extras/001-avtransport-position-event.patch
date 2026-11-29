@@ -1,0 +1,20 @@
+--- a/src/avtransport.cxx
++++ b/src/avtransport.cxx
+@@ -331,11 +331,12 @@
+         if (newvalue == oldvalue)
+             continue;
+ 
+-        if (nm != "RelativeTimePosition" && nm != "AbsoluteTimePosition") {
+-            //LOGDEB("AVTransport: state update for " << it->first << 
+-            // " oldvalue [" << oldvalue << "] -> [" << it->second << "\n");
+-            changefound = true;
+-        }
++        // H29K 兼容补丁：上游刻意把 RelativeTimePosition / AbsoluteTimePosition
++        // 排除在 LastChange 事件之外，认为进度位置应由控制点轮询 GetPositionInfo
++        // 获取（见本文件头部注释）。但 QQ 音乐等投射客户端只订阅事件、不主动轮询，
++        // 进度位置就一直冻在首帧。这里让进度位置变化也触发事件推送，同时兼容
++        // 轮询型与事件型两类控制点。
++        changefound = true;
+ 
+         chgdata += "<";
+         chgdata += nm;
