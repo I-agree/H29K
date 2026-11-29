@@ -1,0 +1,68 @@
+#!/bin/sh
+# 06_h29k_earlynet —— 把"现场取证通道"提到 netifd 之前
+# 目的：PHY link up（内核 ~13.8s）起，无论后面哪个用户态进程卡死，
+#       PC 都能收到心跳 / 进程出生 / 停滞快照，并且还能 SSH 登进去看 wchan。
+# 前提：PC 网卡静态 192.168.1.121/24（不再依赖板子的 DHCP），抓包过滤 udp.port==9999
+# 由 /etc/preinit 按文件名顺序 source，本文件只 setup 一次
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
+PC=192.168.1.121
+PORT=9999
+BR=br-lan
+IF=eth0
+
+[ -e /tmp/.h29k_earlynet ] && return 0
+touch /tmp/.h29k_earlynet
+
+# ---- 1) 先把 LAN 建起来 ---- 
+# netifd 起来时会接管这个已存在的 br-lan；即使 netifd 卡死，LAN 也是通的
+ip link add name $BR type bridge 2>/dev/null
+ip link set $IF master $BR 2>/dev/null
+ip addr add 192.168.1.1/24 dev $BR 2>/dev/null
+ip link set $BR up 2>/dev/null
+
+# ---- 2) 拉起 SSH ---- 
+# -R 现场生成 host key，不依赖 /etc/dropbear；监听 0.0.0.0，地址一出现就能连
+/usr/sbin/dropbear -R -p 2222 -P /tmp/dropbear.pid >/dev/null 2>&1
+
+# ---- 3) 哨兵 ---- 
+# 3.1 进程出生 = "用户态走到哪一步"的直接证据，最后一条 NEW 就是卡死前拉起的那个
+# 3.2 心跳每 2s 一次，心跳停在哪个 t，就是卡死时刻
+# 3.3 uptime>25s 且 dnsmasq 还不在 → 判定停滞，每 5s 发一次 wchan/ip/brctl 快照
+(
+        prev=" "
+        tick=0
+        while :; do
+                up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+                cur=$(ls /proc 2>/dev/null | grep -E '^[0-9]+$' | tr '\n' ' ')
+                for p in $cur; do
+                        case "$prev" in
+                        *" $p "*) continue ;;
+                        esac
+                        echo "NEW t=$up pid=$p $(cat /proc/$p/comm 2>/dev/null)" \
+                                | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                done
+                prev=" $cur "
+                tick=$((tick + 1))
+                if [ $((tick % 2)) = 0 ]; then
+                        d=0
+                        pidof dnsmasq >/dev/null 2>&1 && d=1
+                        echo "HB t=$up dnsmasq=$d" | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                        if [ "$up" -gt 25 ] && [ "$d" = 0 ]; then
+                                for q in /proc/[0-9]*; do
+                                        w=$(cat $q/wchan 2>/dev/null)
+                                        case "$w" in
+                                        0|""|"0") continue ;;
+                                        esac
+                                        echo "WCHAN t=$up ${q#/proc/}:$(cat $q/comm 2>/dev/null)=$w" \
+                                                | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                                done
+                                echo "STATE t=$up ip=[$(ip -br addr 2>/dev/null | tr '\n' ';')] br=[$(brctl show 2>/dev/null | tr '\n' ';')]" \
+                                        | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                                echo "PS t=$up [$(ps w 2>/dev/null | tail -n +2 | awk '{print $1"_"$4"_"$5}' | tr '\n' ';')]" \
+                                        | nc -u -w1 $PC $PORT >/dev/null 2>&1
+                        fi
+                fi
+                sleep 1
+        done
+) &
