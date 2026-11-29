@@ -1,0 +1,17 @@
+--- a/src/AVTransport.xml
++++ b/src/AVTransport.xml
+@@ -142,12 +142,12 @@
+     </stateVariable>
+     <stateVariable>
+       <name>RelativeTimePosition</name>
+-      <sendEventsAttribute>no</sendEventsAttribute>
++      <sendEventsAttribute>yes</sendEventsAttribute>
+       <dataType>string</dataType>
+     </stateVariable>
+     <stateVariable>
+       <name>AbsoluteTimePosition</name>
+-      <sendEventsAttribute>no</sendEventsAttribute>
++      <sendEventsAttribute>yes</sendEventsAttribute>
+       <dataType>string</dataType>
+     </stateVariable>
+     <stateVariable>
