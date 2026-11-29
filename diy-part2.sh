@@ -161,6 +161,7 @@ chmod 0755 files/etc/init.d/upmpdcli
 chmod 0755 files/etc/uci-defaults/99-h29k-dualrenderer
 chmod 0755 files/lib/preinit/05_h29k_trace
 chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
+chmod 0755 files/lib/preinit/06_h29k_earlynet
 # ==============================================================
 
 # failsafe 加固：不做任何 tty 读写，failsafe 只认 cmdline 与 /tmp/failsafe_button
