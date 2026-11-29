@@ -111,30 +111,29 @@ echo "✅ MPD curl seek 补丁已注入: $MPD_FEED/patches/"
 # =================================================================================
 
 # =================================================================================
-# 4. 🎯 upmpdcli：把进度位置纳入 LastChange 事件推送
-#    （修手机端只订阅事件、不轮询 GetPositionInfo 导致的播放时间冻结）
+# 4. 🎯 upmpdcli：进度位置事件化配套补丁
+#    001: 进度位置纳入 LastChange 事件；002: SCPD 进度变量 sendEvents 放开
 # =================================================================================
 UPMPD_FEED="feeds/packages/sound/upmpdcli"
 UPMPD_FEED_COMPILED="package/feeds/packages/upmpdcli"
-UPMPD_PATCH="$(pwd)/package/upmpdcli/extras/001-avtransport-position-event.patch"
+UPMPD_EXTRAS="$(pwd)/package/upmpdcli/extras"
 
 if [ ! -f "$UPMPD_FEED/Makefile" ]; then
-	echo "⚠️ 未找到 $UPMPD_FEED/Makefile，跳过 upmpdcli 进度事件补丁"
-elif [ ! -f "$UPMPD_PATCH" ]; then
-	echo "❌ 未找到补丁 $UPMPD_PATCH（diy-part1 的 download_and_check 可能失败了）"
+	echo "⚠️ 未找到 $UPMPD_FEED/Makefile，跳过 upmpdcli 补丁"
+elif [ ! -d "$UPMPD_EXTRAS" ]; then
+	echo "❌ 未找到目录 $UPMPD_EXTRAS（diy-part1 的 download_and_check 可能失败了）"
 else
 	mkdir -p "$UPMPD_FEED/patches"
-	cp "$UPMPD_PATCH" "$UPMPD_FEED/patches/"
+	cp "$UPMPD_EXTRAS"/*.patch "$UPMPD_FEED/patches/"
 
 	# package/feeds/* 若是实体目录（非软链），补丁目录要再放一份
 	if [ -d "$UPMPD_FEED_COMPILED" ] && [ ! -L "$UPMPD_FEED_COMPILED" ]; then
 		mkdir -p "$UPMPD_FEED_COMPILED/patches"
-		cp "$UPMPD_PATCH" "$UPMPD_FEED_COMPILED/patches/"
+		cp "$UPMPD_EXTRAS"/*.patch "$UPMPD_FEED_COMPILED/patches/"
 	fi
 
-	echo "✅ upmpdcli 进度事件补丁已注入: $UPMPD_FEED/patches/"
+	echo "✅ upmpdcli 补丁已注入: $UPMPD_FEED/patches/ ($(ls "$UPMPD_EXTRAS"/*.patch 2>/dev/null | wc -l) 个)"
 fi
-
 # =================================================================================
 
 # =================================================================================
