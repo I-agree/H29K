@@ -1,0 +1,11 @@
+--- a/src/mpdcli.cxx
++++ b/src/mpdcli.cxx
+@@ -857,6 +857,9 @@
+     LOGDEB("MPDCli::seek: pos:"<<m_stat.songpos<<" seconds: "<< seconds<<endl);
+     RETRY_CMD(mpd_run_seek_pos(m_conn, m_stat.songpos, (unsigned int)seconds),
+               false);
++    // H29K: seek 成功后立即刷新状态快照，避免控制点在下一次轮询/事件前
++    // 读到 seek 前的旧位置（往回拖时进度条弹回旧进度）。
++    updStatus();
+     return true;
+ }
