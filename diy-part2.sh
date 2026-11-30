@@ -159,52 +159,7 @@ chmod 0755 package/bluez-alsa/files/bluealsa.init
 chmod 0755 files/etc/init.d/mpd
 chmod 0755 files/etc/init.d/upmpdcli
 chmod 0755 files/etc/uci-defaults/99-h29k-dualrenderer
-chmod 0755 files/lib/preinit/05_h29k_trace
 chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
-chmod 0755 files/lib/preinit/06_h29k_earlynet
 # ==============================================================
-
-# failsafe 加固：不做任何 tty 读写，failsafe 只认 cmdline 与 /tmp/failsafe_button
-G=files/lib/preinit/31_h29k_failsafe_guard
-[ -s "$G" ] || { echo "FATAL: $G 没铺到（下载源是 diy-part1 里的 JPG/31_h29k_failsafe_guard）"; exit 1; }
-grep -q '^failsafe_wait()' "$G" || { echo "FATAL: 31 里没有 failsafe_wait 覆盖定义"; exit 1; }
-awk '/^[[:space:]]*#/{next} /console\/active/ || /\/dev\/[t$]/ {bad=1} END{exit bad?1:0}' "$G" || { echo "FATAL: 31 的代码行仍碰 console/active 或 /dev 下的 tty 节点"; exit 1; }
-chmod 0755 "$G"
-echo "✅ failsafe guard: $(wc -l < "$G") 行，已覆盖 30_failsafe_wait（不做任何 tty 读写）"
-
-
-# ===================== 实验前置校验 =====================
-BOOT=target/linux/rockchip/image/default.bootscript
-# 注入 rootwait=30 + initcall_debug + printk.devkmsg=on + netconsole；匹配原文 " rw rootwait"，不依赖有没有 =30
-grep -q 'initcall_debug' "$BOOT" || \
-    sed -i 's| rw rootwait| rw rootwait=30 initcall_debug printk.devkmsg=on ignore_loglevel netconsole=6666@192.168.1.20/eth0,6666@192.168.1.255/ff:ff:ff:ff:ff:ff|' "$BOOT"
-
-# bootscript 之前被单独注入过 initcall_debug（没有 printk.devkmsg=on）时，只补这一项
-grep -q 'printk.devkmsg=on' "$BOOT" || \
-    sed -i 's|initcall_debug|initcall_debug printk.devkmsg=on|' "$BOOT"
-
-grep -q 'initcall_debug'    "$BOOT" || { echo "FATAL: bootscript 未注入 initcall_debug"; exit 1; }
-grep -q 'printk.devkmsg=on' "$BOOT" || { echo "FATAL: bootscript 未注入 printk.devkmsg=on"; exit 1; }
-grep -q 'rootwait=30'       "$BOOT" || { echo "FATAL: bootscript 未注入 rootwait=30"; exit 1; }
-! grep -q 'console=ttyGS0'  "$BOOT" || { echo "FATAL: bootargs 仍带 console=ttyGS0"; exit 1; }
-grep -q 'netconsole='       "$BOOT" || { echo "FATAL: bootscript 未注入 netconsole"; exit 1; }
-echo "✅ bootargs: $(grep -o 'rw rootwait[^;]*' "$BOOT")"
-
-# 网口必须是 okay
-DTS=target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3528-hinlink-h29k.dts
-if ! awk '/^&gmac1 {/,/^};/' "$DTS" | grep -q 'status = "okay"'; then
-    echo "❌ 构建用的 dts 里 &gmac1 不是 okay（raw CDN 缓存未刷新，下到的是旧文件）"
-    echo "   实际内容：$(awk '/^&gmac1 {/,/^};/' "$DTS" | grep 'status = ')"
-    exit 1
-fi
-echo "✅ dts: $(awk '/^&gmac1 {/,/^};/' "$DTS" | grep 'status = ' | tr -d '\t')"
-
-# dwc3 必须回到 host（Type-C gadget 实验已撤，peripheral 会让 USB 口失去主机能力）
-if ! awk '/^&usb_host0_xhci {/,/^};/' "$DTS" | grep -q 'dr_mode = "host"'; then
-    echo "❌ dts 里 &usb_host0_xhci 的 dr_mode 不是 host"
-    echo "   实际内容：$(awk '/^&usb_host0_xhci {/,/^};/' "$DTS" | grep 'dr_mode')"
-    exit 1
-fi
-echo "✅ dts: $(awk '/^&usb_host0_xhci {/,/^};/' "$DTS" | grep 'dr_mode' | tr -d '\t')"
 
 echo "🚀 H29K专用代码已经准备就绪，即将开始正式编译！"
