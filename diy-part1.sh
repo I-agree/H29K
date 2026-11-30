@@ -53,7 +53,6 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          files/usr/share/fonts
 
 BASE_URL="https://raw.githubusercontent.com/I-agree/H29K/main"
-LOGO_URL="https://raw.githubusercontent.com/I-agree/H29K/main/JPG"
 
 # [工具函数] 统一的下载与基础大小校验
 download_and_check() {
@@ -102,7 +101,7 @@ download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/717-sound-soc
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/719-mmc-core-retry-nonremovable-init.patch" "target/linux/rockchip/patches-6.18/719-mmc-core-retry-nonremovable-init.patch"
 download_and_check "${BASE_URL}/JPG/0001-uapi-hevc-ext-sps-rps-controls.patch" "toolchain/kernel-headers/patches/0001-uapi-hevc-ext-sps-rps-controls.patch"
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/990-clk-rk3528-add-hclk_trng-gate.patch" "target/linux/rockchip/patches-6.18/990-clk-rk3528-add-hclk_trng-gate.patch"
-# download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/992-dwc3-wwan-reset-gpio.patch" "target/linux/rockchip/patches-6.18/992-dwc3-wwan-reset-gpio.patch"
+download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/992-dwc3-wwan-reset-gpio.patch" "target/linux/rockchip/patches-6.18/992-dwc3-wwan-reset-gpio.patch"
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/995-rockchip-iommu-rk3528-mmu-fixes.patch" "target/linux/rockchip/patches-6.18/995-rockchip-iommu-rk3528-mmu-fixes.patch"
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/996-add-rk3528-dtsi-display-hdmi.patch" "target/linux/rockchip/patches-6.18/996-add-rk3528-dtsi-display-hdmi.patch"
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/997-add-rk3528-dtsi-vdec.patch" "target/linux/rockchip/patches-6.18/997-add-rk3528-dtsi-vdec.patch"
@@ -152,16 +151,9 @@ download_and_check "${BASE_URL}/JPG/MPD/etc/mpd.state" "files/etc/mpd.state"
 download_and_check "${BASE_URL}/package/mpd/extras/001-curl-http-seekable.patch" "package/mpd/extras/001-curl-http-seekable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/001-avtransport-position-event.patch" "package/upmpdcli/extras/001-avtransport-position-event.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch" "package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch"
-download_and_check "${BASE_URL}/diag/05_h29k_trace" "files/lib/preinit/05_h29k_trace"
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/991-netconsole-defer-init.patch" "target/linux/rockchip/patches-6.18/991-netconsole-defer-init.patch"
-download_and_check "${BASE_URL}/JPG/06_h29k_earlynet" "files/lib/preinit/06_h29k_earlynet"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/004-upmpdcli-static-log-verbose.patch" "package/upmpdcli/extras/004-upmpdcli-static-log-verbose.patch"
-
-# --- 统一拉取应用层开机 LOGO 组 ---
-for i in 1 2 3; do
-    download_and_check "${LOGO_URL}/LOGO${i}.jpg" "files/usr/share/splash/LOGO${i}.jpg"
-done
 
 # ==============================================================================
 echo "🚀 [diy-part1.sh] 软件源与独立包与配置文件下载圆满完成！"
