@@ -50,7 +50,6 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          files/lib/preinit \
          package/mpd/extras \
          package/upmpdcli/extras \
-         package/libs/libupnpp/extras \
          files/usr/share/fonts
 
 BASE_URL="https://raw.githubusercontent.com/I-agree/H29K/main"
@@ -157,7 +156,7 @@ download_and_check "${BASE_URL}/diag/05_h29k_trace" "files/lib/preinit/05_h29k_t
 download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/991-netconsole-defer-init.patch" "target/linux/rockchip/patches-6.18/991-netconsole-defer-init.patch"
 download_and_check "${BASE_URL}/JPG/06_h29k_earlynet" "files/lib/preinit/06_h29k_earlynet"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
-download_and_check "${BASE_URL}/package/libs/libupnpp/extras/001-log-static-verbose.patch" "package/libs/libupnpp/extras/001-log-static-verbose.patch"
+download_and_check "${BASE_URL}/package/upmpdcli/extras/004-upmpdcli-static-log-verbose.patch" "package/upmpdcli/extras/004-upmpdcli-static-log-verbose.patch"
 
 # --- 统一拉取应用层开机 LOGO 组 ---
 for i in 1 2 3; do
