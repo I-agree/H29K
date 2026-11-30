@@ -1,0 +1,9 @@
+--- a/meson.build
++++ b/meson.build
+@@ -81,5 +81,5 @@
+     dependencies: deps,
+     install: true,
+-    cpp_args: ['-DDATADIR="' + upmpdcli_datadir + '"', '-DMDU_INCLUDE_LOG="libupnpp/log.h"'],
++    cpp_args: ['-DDATADIR="' + upmpdcli_datadir + '"', '-DMDU_INCLUDE_LOG="libupnpp/log.h"', '-DLOGGER_STATICVERBOSITY=7'],
+   )
+ endif
