@@ -1,84 +1,70 @@
---- a/drivers/usb/dwc3/core.c
-+++ b/drivers/usb/dwc3/core.c
-@@ -29,6 +29,8 @@
- #include <linux/pinctrl/consumer.h>
- #include <linux/pinctrl/devinfo.h>
- #include <linux/reset.h>
+--- a/drivers/usb/dwc3/host.c
++++ b/drivers/usb/dwc3/host.c
+@@ -12,6 +12,8 @@
+ #include <linux/platform_device.h>
+ #include <linux/usb.h>
+ #include <linux/usb/hcd.h>
 +#include <linux/gpio/consumer.h>
-+#include <linux/property.h>
- #include <linux/bitfield.h>
++#include <linux/delay.h>
  
- #include <linux/usb/ch9.h>
-@@ -1343,6 +1345,61 @@
+ #include "../host/xhci-port.h"
+ #include "../host/xhci-ext-caps.h"
+@@ -63,6 +65,49 @@
  	}
  }
  
 +/*
-+ * dwc3_wwan_rst_pulse - 在 xHCI 注册之前给 M.2 WWAN 模组一个硬复位脉冲
-+ * @dwc: dwc3 控制器
++ * H29K: M.2 WWAN（FM350-GL）RESET#
 + *
-+ * H29K 的 M.2 B-key 只引了 USB3/USB2（没有 PCIe lane），模组只能以 USB
-+ * 复合设备形态工作（FM350-GL 在 RNDIS 模式下是 rndis_host + option 串口）。
++ * DT 沿用板级约定 GPIO_ACTIVE_LOW，但这块板子的 RESET# 在焊盘上是
++ * 物理高 = 复位有效、物理低 = 正常工作（实测：末态停在物理高的那版固件
++ *  165s 都枚举不出模组，末态物理低的版本 21s 正常起来）。
++ * 所以：GPIOD_OUT_HIGH 在 ACTIVE_LOW 下等于物理低（安全态），
++ *       set(0) = 物理高 = 拉复位，set(1) = 物理低 = 放开。
 + *
-+ * 问题是模组在主机热重启时 3V3/VBUS 不会掉电，它的 USB 侧还停在上一轮枚举
-+ * 后的状态；主机重新初始化 xHCI 后模组不会重新枚举，日志表现为反复
-+ * "Timeout while waiting for setup device command"、error -62 / -71、
-+ * port power cycle，最后靠模组自身状态机慢慢恢复（实测约 60s）。
-+ *
-+ * 在 dwc3 进入 host 模式、xHCI 注册之前拉一次 RESET#，模组会从自己的 USB
-+ * 栈重新开始，主机就不会先去跟一个旧状态的模组死磕。
-+ *
-+ * 复位脚/极性由板级 DT 决定（wwan-reset-gpios，通常 GPIO_ACTIVE_LOW：
-+ * 逻辑 0 = 拉低 = RESET# 有效）。wwan-reset-assert-us 调整拉低时长，默认
-+ * 500ms，夹在 100ms~2s。注意 GPIOD_OUT_HIGH 在 ACTIVE_LOW 下等于
-+ * "request 时就已经拉低"，所以模组实际处于复位的时长略大于 assert_us。
-+ * 释放后不做等待 —— 模组自己是两段式启动（先出 AT/HS 组合，再切到
-+ * RNDIS/SuperSpeed），xHCI 会按 connect 事件正常接管。
-+ *
-+ * 返回 0：无复位脚或脉冲已完成；负值：需要中止 probe（含 -EPROBE_DEFER）。
++ * 位置必须在 xHCI 已经 start（端口开始被轮询）之后：模组启动过程中的
++ * 第一次 connect 会被主机当场接住，全流程只有一次枚举。放在 dwc3 core
++ * probe（主机还没起来）里做，模组会先 attach 再掉线，热重启多两轮枚举，
++ * 实测 31s；放在这里 21s。
 + */
-+static int dwc3_wwan_rst_pulse(struct dwc3 *dwc)
++static void dwc3_wwan_rst_pulse(struct dwc3 *dwc)
 +{
 +	struct gpio_desc *gpio;
-+	u32 assert_us = 500000;
++	u32 assert_us;
 +
 +	gpio = devm_gpiod_get_optional(dwc->dev, "wwan-reset", GPIOD_OUT_HIGH);
-+	if (IS_ERR(gpio))
-+		return dev_err_probe(dwc->dev, PTR_ERR(gpio),
-+				     "failed to get WWAN reset gpio\n");
-+	if (!gpio)
-+		return 0;
-+
-+	/* 下限防 DT 写成 0（等于没按），上限防写成秒级 */
-+	if (!device_property_read_u32(dwc->dev, "wwan-reset-assert-us",
-+				      &assert_us)) {
-+		if (assert_us < 100000)
-+			assert_us = 100000;
-+		else if (assert_us > 2000000)
-+			assert_us = 2000000;
++	if (IS_ERR(gpio)) {
++		dev_err(dwc->dev, "WWAN reset gpio unavailable: %pe\n", gpio);
++		return;
 +	}
++	if (!gpio)
++		return;
 +
-+	/* 逻辑 0 = RESET# 有效；保持 assert_us 后释放（逻辑 1 = 不复位） */
-+	gpiod_set_value_cansleep(gpio, 0);
++	if (device_property_read_u32(dwc->dev, "wwan-reset-assert-us",
++				     &assert_us))
++		assert_us = 500000;
++	if (assert_us < 100000)
++		assert_us = 100000;
++	else if (assert_us > 2000000)
++		assert_us = 2000000;
++
++	gpiod_set_value_cansleep(gpio, 0);	/* 物理高 = RESET# 有效 */
 +	fsleep(assert_us);
-+	gpiod_set_value_cansleep(gpio, 1);
++	gpiod_set_value_cansleep(gpio, 1);	/* 物理低 = 放开复位 */
 +
-+	dev_info(dwc->dev, "WWAN RESET# pulsed for %u us\n", assert_us);
-+
-+	return 0;
++	dev_info(dwc->dev, "WWAN RESET# pulsed for %u us (after xHCI start)\n",
++		 assert_us);
 +}
 +
- /**
-  * dwc3_core_init - Low-level initialization of DWC3 Core
-  * @dwc: Pointer to our controller context structure
-@@ -2337,6 +2394,10 @@
- 	dwc3_check_params(dwc);
- 	dwc3_debugfs_init(dwc);
+ static void dwc3_xhci_plat_start(struct usb_hcd *hcd)
+ {
+ 	struct platform_device *pdev;
+@@ -75,6 +120,8 @@
+ 	dwc = dev_get_drvdata(pdev->dev.parent);
  
-+	ret = dwc3_wwan_rst_pulse(dwc);
-+	if (ret)
-+		goto err_exit_debugfs;
+ 	dwc3_enable_susphy(dwc, true);
 +
- 	ret = dwc3_core_init_mode(dwc);
- 	if (ret)
- 		goto err_exit_debugfs;
++	dwc3_wwan_rst_pulse(dwc);
+ }
+ 
+ static const struct xhci_plat_priv dwc3_xhci_plat_quirk = {
