@@ -1,7 +1,0 @@
---- a/libupnpp/log.h
-+++ b/libupnpp/log.h
-@@ -36,3 +36,3 @@
- #ifndef LOGGER_STATICVERBOSITY
--#define LOGGER_STATICVERBOSITY 5
-+#define LOGGER_STATICVERBOSITY 7
- #endif
