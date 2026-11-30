@@ -377,12 +377,12 @@ CONFIG_PPP=y
 CONFIG_TUN=y
 
 # =================================================================
-# 🔌 USB 主机控制器 + 网口 netconsole（诊断用）
+# 🔄 USB 主机控制器
 # =================================================================
 CONFIG_USB_GADGET=y
 CONFIG_USB_DWC3=y
 CONFIG_NETCONSOLE=y
-# CONFIG_NETCONSOLE_DYNAMIC is not set
+CONFIG_NETCONSOLE_DYNAMIC=y
 
 # =================================================================
 # 🔄 内核触摸驱动支持
