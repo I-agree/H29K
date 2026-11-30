@@ -1,11 +1,15 @@
 --- a/src/mpdcli.cxx
 +++ b/src/mpdcli.cxx
-@@ -857,6 +857,9 @@
+@@ -857,6 +857,12 @@
      LOGDEB("MPDCli::seek: pos:"<<m_stat.songpos<<" seconds: "<< seconds<<endl);
      RETRY_CMD(mpd_run_seek_pos(m_conn, m_stat.songpos, (unsigned int)seconds),
                false);
-+    // H29K: seek 成功后立即刷新状态快照，避免控制点在下一次轮询/事件前
-+    // 读到 seek 前的旧位置（往回拖时进度条弹回旧进度）。
-+    updStatus();
++    // H29K: seek 成功后先把快照位置直置目标（借鉴成熟渲染器 gmedia
++    // output_seek 后 replace_var(REL_TIME_POS, target) 的做法）。MPD seek 是
++    // 异步落地，命令返回瞬间回读状态可能仍是旧/过渡值；控制点紧接轮询
++    // GetPositionInfo 读到旧位置就会把进度条弹回。后续真实位置由 timepoller
++    // 每秒 updStatus 校正。
++    m_stat.songelapsedms = (unsigned int)seconds * 1000;
      return true;
  }
+ 
