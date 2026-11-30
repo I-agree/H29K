@@ -1,3 +1,5 @@
+H29K (RK3528) U-Boot 板级补丁：defconfig + 板级 dts + 模组 RESET# 脉冲
+
 --- /dev/null
 +++ b/configs/hinlink-h29k-rk3528_defconfig
 @@ -0,0 +1,58 @@
@@ -69,7 +71,7 @@
  	};
  
  	chosen {
-@@ -45,3 +46,28 @@
+@@ -45,3 +46,49 @@
  	pinctrl-0 = <&uart0m0_xfer>;
  	status = "okay";
  };
@@ -98,3 +100,80 @@
 +	pinctrl-0 = <&rgmii_miim &rgmii_tx_bus2 &rgmii_rx_bus2
 +		     &rgmii_rgmii_clk &rgmii_rgmii_bus>;
 +};
++
++/* ---- H29K: 5G 模组 RESET# = GPIO4_B4，低有效 ---- */
++&pinctrl {
++	modem {
++		wwan_rst_pin: wwan-rst-pin {
++			rockchip,pins = <4 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
++		};
++	};
++};
++
++&gpio4 {
++	/* rockchip gpio 驱动没有 request 回调，只能借 pinctrl 状态把引脚切到 GPIO */
++	pinctrl-names = "wwan";
++	pinctrl-0 = <&wwan_rst_pin>;
++};
++
++/ {
++	wwan_reset {
++		wwan-reset-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_LOW>;
++	};
++};
+--- a/arch/arm/mach-rockchip/rk3528/rk3528.c
++++ b/arch/arm/mach-rockchip/rk3528/rk3528.c
+@@ -4,6 +4,10 @@
+ #define LOG_CATEGORY LOGC_ARCH
+ 
+ #include <dm.h>
++#include <dm/ofnode.h>
++#include <dm/pinctrl.h>
++#include <asm/gpio.h>
++#include <linux/delay.h>
+ #include <misc.h>
+ #include <asm/armv8/mmu.h>
+ #include <asm/arch-rockchip/bootrom.h>
+@@ -141,3 +145,42 @@
+ 
+ 	return 0;
+ }
++
++/*
++ * H29K: 冷启动/热重启都要把 5G 模组的 RESET# 拉一次，让它在内核解压的
++ * 8 秒窗口里完成自己的启动。放在 board_late_init 之后（bootcmd 之前），
++ * 既能拿到 DM/GPIO/pinctrl，又能让整个内核解压时间都成为模组的启动预算。
++ */
++int rk_board_late_init(void)
++{
++	ofnode node = ofnode_path("/wwan_reset");
++	struct gpio_desc desc;
++	int ret;
++
++	if (!ofnode_valid(node)) {
++		printf("H29K: no /wwan_reset node, skip WWAN reset\n");
++		return 0;
++	}
++
++	ret = gpio_request_by_name_nodev(node, "wwan-reset-gpios", 0,
++					 &desc, GPIOD_IS_OUT);
++	if (ret) {
++		printf("H29K: WWAN reset gpio request failed (%d)\n", ret);
++		return 0;
++	}
++
++	/* rockchip gpio 驱动没有 request 回调，引脚复用要自己切到 GPIO */
++	ret = pinctrl_select_state(desc.dev, "wwan");
++	if (ret)
++		printf("H29K: WWAN reset pinctrl failed (%d)\n", ret);
++
++	/* DT 里是 GPIO_ACTIVE_LOW：逻辑 1 = 拉低 = 复位 */
++	dm_gpio_set_value(&desc, 1);
++	mdelay(500);
++	dm_gpio_set_value(&desc, 0);
++
++	dm_gpio_free(desc.dev, &desc);
++	printf("H29K: WWAN RESET# pulsed 500 ms (u-boot)\n");
++
++	return 0;
++}
