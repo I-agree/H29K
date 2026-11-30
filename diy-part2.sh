@@ -137,36 +137,7 @@ fi
 # =================================================================================
 
 # =================================================================================
-# 5. 🎯 libupnpp：放开编译期静态日志级别（诊断用）
-#    主二进制 avtransport.cxx 的 LOGDEB1 事件 XML 由 libupnpp 日志头控制，
-#    默认静态级别 5 会把它裁掉；提到 7 后事件 LastChange XML 才能编进固件，
-#    便于上机核查事件是否带进度位置。闭环后此段补丁应移除。
-# =================================================================================
-UPNPP_FEED="feeds/packages/libs/libupnpp"
-UPNPP_FEED_COMPILED="package/feeds/packages/libs/libupnpp"
-UPNPP_EXTRAS="$(pwd)/package/libs/libupnpp/extras"
-
-if [ ! -f "$UPNPP_FEED/Makefile" ]; then
-	echo "⚠️ 未找到 $UPNPP_FEED/Makefile，跳过 libupnpp 补丁"
-elif [ ! -d "$UPNPP_EXTRAS" ]; then
-	echo "❌ 未找到目录 $UPNPP_EXTRAS（diy-part1 的 download_and_check 可能失败了）"
-else
-	mkdir -p "$UPNPP_FEED/patches"
-	cp "$UPNPP_EXTRAS"/*.patch "$UPNPP_FEED/patches/"
-
-	# package/feeds/* 若是实体目录（非软链），补丁目录要再放一份
-	if [ -d "$UPNPP_FEED_COMPILED" ] && [ ! -L "$UPNPP_FEED_COMPILED" ]; then
-		mkdir -p "$UPNPP_FEED_COMPILED/patches"
-		cp "$UPNPP_EXTRAS"/*.patch "$UPNPP_FEED_COMPILED/patches/"
-	fi
-
-	echo "✅ libupnpp 补丁已注入: $UPNPP_FEED/patches/ ($(ls "$UPNPP_EXTRAS"/*.patch 2>/dev/null | wc -l) 个)"
-fi
-
-# =================================================================================
-
-# =================================================================================
-# 6. 🎯 系统防火墙增强版（openwrt-sonic-fullcone）
+# 5. 🎯 系统防火墙增强版（openwrt-sonic-fullcone）
 # =================================================================================
 # 一键应用所有补丁（适用于6.6、6.12、6.18）
 # 全锥形 NAT（Full Cone NAT），无需额外勾选，fullcone 编译进现有 nft_masq.ko / xt_MASQUERADE.ko 模块
