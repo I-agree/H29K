@@ -1,3 +1,24 @@
+--- a/drivers/usb/dwc3/core.h
++++ b/drivers/usb/dwc3/core.h
+@@ -33,6 +33,8 @@
+ 
+ #include <linux/power_supply.h>
+ 
++struct gpio_desc;
++
+ /*
+  * DWC3 Multiport controllers support up to 15 High-Speed PHYs
+  * and 4 SuperSpeed PHYs.
+@@ -1222,6 +1224,9 @@
+ 	struct platform_device	*xhci;
+ 	struct resource		xhci_resources[DWC3_XHCI_RESOURCES_NUM];
+ 
++	/* H29K: M.2 WWAN RESET#，host_init 里获取、xHCI start 之后脉冲 */
++	struct gpio_desc	*wwan_rst;
++
+ 	struct dwc3_event_buffer *ev_buf;
+ 	struct dwc3_ep		*eps[DWC3_ENDPOINTS_NUM];
+ 
 --- a/drivers/usb/dwc3/host.c
 +++ b/drivers/usb/dwc3/host.c
 @@ -12,6 +12,8 @@
@@ -9,7 +30,7 @@
  
  #include "../host/xhci-port.h"
  #include "../host/xhci-ext-caps.h"
-@@ -63,6 +65,49 @@
+@@ -63,6 +65,44 @@
  	}
  }
  
@@ -18,25 +39,20 @@
 + *
 + * DT 沿用板级约定 GPIO_ACTIVE_LOW，但这块板子的 RESET# 在焊盘上是
 + * 物理高 = 复位有效、物理低 = 正常工作（实测：末态停在物理高的那版固件
-+ *  165s 都枚举不出模组，末态物理低的版本 21s 正常起来）。
++ * 165s 都枚举不出模组，末态物理低的版本约 21s 正常起来）。
 + * 所以：GPIOD_OUT_HIGH 在 ACTIVE_LOW 下等于物理低（安全态），
 + *       set(0) = 物理高 = 拉复位，set(1) = 物理低 = 放开。
 + *
-+ * 位置必须在 xHCI 已经 start（端口开始被轮询）之后：模组启动过程中的
++ * 脉冲必须在 xHCI 已经 start（端口开始被轮询）之后：模组启动过程中的
 + * 第一次 connect 会被主机当场接住，全流程只有一次枚举。放在 dwc3 core
 + * probe（主机还没起来）里做，模组会先 attach 再掉线，热重启多两轮枚举，
-+ * 实测 31s；放在这里 21s。
++ * 实测 31s；放在这里约 21s。
 + */
 +static void dwc3_wwan_rst_pulse(struct dwc3 *dwc)
 +{
-+	struct gpio_desc *gpio;
++	struct gpio_desc *gpio = dwc->wwan_rst;
 +	u32 assert_us;
 +
-+	gpio = devm_gpiod_get_optional(dwc->dev, "wwan-reset", GPIOD_OUT_HIGH);
-+	if (IS_ERR(gpio)) {
-+		dev_err(dwc->dev, "WWAN reset gpio unavailable: %pe\n", gpio);
-+		return;
-+	}
 +	if (!gpio)
 +		return;
 +
@@ -59,7 +75,7 @@
  static void dwc3_xhci_plat_start(struct usb_hcd *hcd)
  {
  	struct platform_device *pdev;
-@@ -75,6 +120,8 @@
+@@ -75,6 +115,8 @@
  	dwc = dev_get_drvdata(pdev->dev.parent);
  
  	dwc3_enable_susphy(dwc, true);
@@ -68,3 +84,28 @@
  }
  
  static const struct xhci_plat_priv dwc3_xhci_plat_quirk = {
+@@ -140,6 +182,24 @@
+ 	 */
+ 	dwc3_power_off_all_roothub_ports(dwc);
+ 
++	/*
++	 * H29K: 复位脚必须在这里取，不能等到 xHCI start 回调里再取 ——
++	 * 那时 pinctrl/gpio provider 往往还没 probe 完，devm_gpiod_get() 只会
++	 * 返回 -EPROBE_DEFER，而 plat_start 处在 hcd 启动流程内，没法把 probe
++	 * 退回重试（实测就是 "WWAN reset gpio unavailable: -EPROBE_DEFER"，
++	 * 一次脉冲都没发出去，模组要 54s 才勉强枚举）。
++	 * 在这里返回 -EPROBE_DEFER，整个 dwc3 probe 会稍后重跑，等 provider 就绪。
++	 */
++	dwc->wwan_rst = devm_gpiod_get_optional(dwc->dev, "wwan-reset",
++						GPIOD_OUT_HIGH);
++	if (IS_ERR(dwc->wwan_rst)) {
++		ret = PTR_ERR(dwc->wwan_rst);
++		dwc->wwan_rst = NULL;
++		if (ret == -EPROBE_DEFER)
++			return ret;
++		dev_err(dwc->dev, "failed to get WWAN reset gpio: %d\n", ret);
++	}
++
+ 	irq = dwc3_host_get_irq(dwc);
+ 	if (irq < 0)
+ 		return irq;
