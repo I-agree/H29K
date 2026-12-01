@@ -149,8 +149,8 @@ download_and_check "${BASE_URL}/JPG/MPD/etc/uci-defaults/99-h29k-dualrenderer" "
 download_and_check "${BASE_URL}/JPG/MPD/etc/upmpdcli.conf" "files/etc/upmpdcli.conf"
 download_and_check "${BASE_URL}/JPG/MPD/etc/mpd.state" "files/etc/mpd.state"
 download_and_check "${BASE_URL}/package/mpd/extras/001-curl-http-seekable.patch" "package/mpd/extras/001-curl-http-seekable.patch"
-download_and_check "${BASE_URL}/package/upmpdcli/extras/001-avtransport-position-event.patch" "package/upmpdcli/extras/001-avtransport-position-event.patch"
-download_and_check "${BASE_URL}/package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch" "package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch"
+# download_and_check "${BASE_URL}/package/upmpdcli/extras/001-avtransport-position-event.patch" "package/upmpdcli/extras/001-avtransport-position-event.patch"
+# download_and_check "${BASE_URL}/package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch" "package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
 
 # ==============================================================================
