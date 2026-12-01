@@ -186,16 +186,14 @@ return view.extend({
 				'style': index === 0 ? '' : 'display: none;'
 			});
 			
-			// Lazy load content when first shown
+			// 首次显示时加载；之后每次切回来都重新读一遍
+			// （其它标签页的应用会改模组状态：act、频段。之前只加载一次，切回来是旧数据）
 			if (index === 0) {
 				dom.append(tabContent, feature.handler());
 			} else {
-				// Add lazy loading
 				tabButton.addEventListener('click', function() {
-					if (!tabContent.dataset.loaded) {
-						dom.content(tabContent, feature.handler());
-						tabContent.dataset.loaded = 'true';
-					}
+					dom.content(tabContent, feature.handler());
+					tabContent.dataset.loaded = 'true';
 				}, { once: false });
 			}
 			
@@ -270,15 +268,17 @@ return view.extend({
 				submitButton.textContent = _('Applying...');
 
 				qmodem.setMode(modem.id, selectedMode).then(function(result) {
-					if (result && result.result) {
-						ui.addNotification(null, E('p', _('Mode set successfully. Please reboot the modem.')), 'success');
-						// Refresh the mode display
-						self.loadDialMode(modem, currentModeValue, modeSelectionField, submitButton);
-					} else {
-						ui.addNotification(null, E('p', _('Failed to set mode')), 'error');
-						submitButton.disabled = false;
-						submitButton.textContent = _('Apply');
-					}
+					var root = result || {};
+					var res = root.result || root;
+					var ok = (root.set_mode_success === true) || (res && res.success === true);
+					submitButton.disabled = false;
+					submitButton.textContent = _('Apply');
+					if (ok)
+						ui.addNotification(null, E('p', _('Mode set to %s. Please reboot the modem.').format(selectedMode)), 'success');
+					else
+						ui.addNotification(null, E('p', _('Failed to set mode: %s').format((res && res.status) ? res.status : _('no OK response'))), 'error');
+					// 成败都重读，页面不会停留在旧模式上
+					self.loadDialMode(modem, currentModeValue, modeSelectionField, submitButton);
 				}).catch(function(e) {
 					ui.addNotification(null, E('p', _('Error: %s').format(e.message)), 'error');
 					submitButton.disabled = false;
@@ -411,8 +411,15 @@ return view.extend({
 				submitButton.textContent = _('Applying...');
 
 				qmodem.setNetworkPrefer(modem.id, selectedNetworks).then(function(result) {
-					if (result && result.result && result.result.success === false)
-						throw new Error(result.result.status || _('Failed to set network preference'));
+					var root = result || {};
+					var res = root.result || root;
+					var preferOk = (typeof root.network_prefer_success !== 'undefined')
+						? (root.network_prefer_success === true)
+						: !(res && res.success === false);
+					if (!preferOk)
+						throw new Error((res && res.status) ? res.status : _('Failed to set network preference'));
+					submitButton.disabled = false;
+					submitButton.textContent = _('Apply');
 					if (result) {
 						var radioRestarted = !!(result.result && result.result.radio_restarted) ||
 							!!result.network_prefer_radio_restarted;
@@ -420,7 +427,7 @@ return view.extend({
 							// 射频周期与重新拨号由后端 set_network_prefer 自己完成，
 							// 这里只提示，二次调用 init restart 会白白再断一次网。
 							// 提示里带上“实际发出的选择”，页面上一眼就能核对是不是漏改勾选。
-							ui.addNotification(null, E('p', _('Network preference applied (%s). The radio was restarted and the dial service recovers automatically in about 20-30 seconds.').format(selectedNetworks.join(', '))), 'info');
+							ui.addNotification(null, E('p', _('Network preference applied (%s). The radio was restarted and the dial service recovers automatically in about 50-70 seconds.').format(selectedNetworks.join(', '))), 'info');
 						} else {
 							ui.addNotification(null, E('p', _('Network preference set successfully (%s)').format(selectedNetworks.join(', '))), 'success');
 						}
@@ -614,15 +621,17 @@ return view.extend({
 				submitButton.textContent = _('Setting...');
 
 				qmodem.setImei(modem.id, newImei).then(function(result) {
-					if (result && result.result) {
+					var root = result || {};
+					var res = root.result || root;
+					var ok = (root.set_imei_success === true) || (res && res.success === true);
+					submitButton.disabled = false;
+					submitButton.textContent = _('Apply');
+					if (ok)
 						ui.addNotification(null, E('p', _('IMEI set successfully. Please reboot the modem for changes to take effect.')), 'success');
-						// Refresh the IMEI display
-						self.loadImei(modem, currentImeiValue, imeiInput, submitButton);
-					} else {
-						ui.addNotification(null, E('p', _('Failed to set IMEI')), 'error');
-						submitButton.disabled = false;
-						submitButton.textContent = _('Apply');
-					}
+					else
+						ui.addNotification(null, E('p', _('Failed to set IMEI: %s').format((res && res.status) ? res.status : _('no OK response'))), 'error');
+					// 重读当前 IMEI：写入被拒时输入框会回到真实值
+					self.loadImei(modem, currentImeiValue, imeiInput, submitButton);
 				}).catch(function(e) {
 					ui.addNotification(null, E('p', _('Error: %s').format(e.message)), 'error');
 					submitButton.disabled = false;
@@ -861,7 +870,10 @@ return view.extend({
 					scs: '',
 					en_boot_hook: '0'
 				}).then(function(result) {
-					if (result) {
+					var root = result || {};
+					var res = root.result || root;
+					var ok = (root.setlockcell_success === true) || (res && res.success === true);
+					if (ok) {
 						ui.addNotification(null, E('p', _('Cell unlocked successfully')), 'success');
 						//  Refresh status
 						self.updateLockCellStatus(modem, statusContent);
@@ -906,13 +918,15 @@ return view.extend({
 				submitButton.textContent = _('Applying...');
 
 				qmodem.setNeighborCell(modem.id, config).then(function(result) {
-					if (result) {
+					var root = result || {};
+					var res = root.result || root;
+					var ok = (root.setlockcell_success === true) || (res && res.success === true);
+					if (ok)
 						ui.addNotification(null, E('p', _('Lock cell configuration applied successfully')), 'success');
-						// Refresh status
-						self.updateLockCellStatus(modem, statusContent);
-					} else {
-						ui.addNotification(null, E('p', _('Failed to apply lock cell configuration')), 'error');
-					}
+					else
+						ui.addNotification(null, E('p', _('Failed to apply lock cell configuration: %s').format((res && res.status) ? res.status : _('modem did not report lock state'))), 'error');
+					// 成败都刷新状态，避免页面与实际不符
+					self.updateLockCellStatus(modem, statusContent);
 					submitButton.disabled = false;
 					submitButton.textContent = _('Apply');
 				}).catch(function(e) {
@@ -1379,14 +1393,35 @@ return view.extend({
 						applyBtn.textContent = _('Applying...');
 
 						qmodem.setLockBand(modem.id, params).then(function(result) {
-							if (result) {
-								ui.addNotification(null, E('p', _('Lock band configuration applied for %s').format(bandClass)), 'success');
-								// Refresh the display
-								self.loadLockBand(modem, lockbandContent);
+							var root = result || {};
+							var res = root.result || root;
+							var ok = (root.lockband_success === true) || (res && res.success === true);
+
+							// 不管成功失败都把按钮还原，否则会一直卡在 Applying...
+							applyBtn.disabled = false;
+							applyBtn.textContent = _('Apply');
+
+							if (ok) {
+								var shown = (res && res.applied_bands) ? res.applied_bands : params.lock_band;
+								if (!shown) shown = _('none');
+								var radioRestarted = !!root.lockband_radio_restarted || !!(res && res.radio_restarted);
+								if (radioRestarted) {
+									ui.addNotification(null, E('p', _('Lock band applied for %s (%s). The radio is restarting and the dial service recovers in about 50-70 seconds.').format(bandClass, shown)), 'info');
+									// 射频周期由后端在后台完成；等它跑完再读，避免读到周期中途的状态
+									setTimeout(function() { self.loadLockBand(modem, lockbandContent); }, 60000);
+								} else {
+									ui.addNotification(null, E('p', _('Lock band configuration applied for %s (%s)').format(bandClass, shown)), 'success');
+									self.loadLockBand(modem, lockbandContent);
+								}
 							} else {
-								ui.addNotification(null, E('p', _('Failed to apply lock band configuration')), 'error');
-								applyBtn.disabled = false;
-								applyBtn.textContent = _('Apply');
+								// 模组没按请求锁定（常见于接受了 AT 命令却忽略频段段）：
+								// 把模组读回的频段直接显示出来，避免"看起来成功了其实全选"
+								var reported = (res && res.applied_bands && res.applied_bands.length) ? res.applied_bands : null;
+								var msg = reported
+									? _('Modem reported different bands for %s (%s), nothing was changed').format(bandClass, reported)
+									: _('Failed to apply lock band configuration');
+								ui.addNotification(null, E('p', msg), 'error');
+								self.loadLockBand(modem, lockbandContent);
 							}
 						}).catch(function(e) {
 							ui.addNotification(null, E('p', _('Error: %s').format(e.message)), 'error');
