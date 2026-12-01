@@ -161,12 +161,16 @@ return view.extend({
 		};
 
 		this.refresh = function() {
-			return Promise.all([ api([ 'summary' ]), api([ 'devices' ]) ]).then(function(res) {
+			// summary / devices 各自容错：一个慢或失败不拖垮另一个，也不阻塞重绘画面
+			return Promise.all([
+				api([ 'summary' ]).catch(function() { return null; }),
+				api([ 'devices' ]).catch(function() { return null; })
+			]).then(function(res) {
 				self.summary = res[0] || {};
 				self.devices = (res[1] && res[1].devices) || [];
 				self.cfg = self.summary.config || self.cfg;
 				self.paint();
-			}).catch(function() { /* 轮询失败时不打扰用户 */ });
+			});
 		};
 
 		this.act = function(label, args) {
@@ -679,3 +683,4 @@ return view.extend({
 		}, text));
 	}
 });
+//（注：内容由AI生成）
