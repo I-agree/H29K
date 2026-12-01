@@ -161,4 +161,41 @@ chmod 0755 files/etc/uci-defaults/99-h29k-dualrenderer
 chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
 # ==============================================================
 
+# ==============================================================================
+# QModem FM350-GL 修复：权限 + 落地校验，等上游QModem修复以后，必须删除！
+# ==============================================================================
+
+for f in files/usr/share/qmodem/modem_dial.sh \
+         files/usr/share/qmodem/cmds/modem_dial.sh \
+         files/usr/share/qmodem/cmds/generic.sh \
+         files/usr/share/qmodem/vendor/fibocom.sh; do
+    if [ ! -s "$f" ]; then
+        echo "❌ 缺少 $f（diy-part1 的下载可能失败了）"
+        exit 1
+    fi
+done
+
+chmod 755 files/usr/share/qmodem/modem_dial.sh \
+          files/usr/share/qmodem/cmds/modem_dial.sh \
+          files/usr/share/qmodem/cmds/generic.sh \
+          files/usr/share/qmodem/vendor/fibocom.sh
+chmod 644 files/www/luci-static/resources/qmodem/sms.js \
+          files/www/luci-static/resources/view/qmodem/sms.js \
+          files/www/luci-static/resources/view/qmodem/config_advanced.js
+
+# --- 确认落地的是修复版（少一条就说明文件被上游覆盖/下载错了）---
+check_marker() {
+    if ! grep -q "$2" "$1"; then
+        echo "❌ $1 里找不到标记 '$2'，不是修复版"
+        exit 1
+    fi
+}
+check_marker files/usr/share/qmodem/modem_dial.sh                                        'resolve_auto_apn'
+check_marker files/usr/share/qmodem/cmds/generic.sh                                      'cmd_cfun_off'
+check_marker files/usr/share/qmodem/vendor/fibocom.sh                                    'radio_restarted'
+check_marker files/www/luci-static/resources/qmodem/sms.js                               'ready_degraded'
+check_marker files/www/luci-static/resources/view/qmodem/sms.js                          'pending_use_ubus'
+check_marker files/www/luci-static/resources/view/qmodem/config_advanced.js              'radioRestarted'
+echo "✅ QModem FM350 修复文件已落地并校验通过"
+
 echo "🚀 H29K专用代码已经准备就绪，即将开始正式编译！"
