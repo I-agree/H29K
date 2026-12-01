@@ -624,19 +624,16 @@ set_network_prefer_nr()
     #     and the data link dies until the radio is cycled.
     if [ "$platform" = "mediatek" ]; then
         gtact_params="${network_prefer_num:-20}"
-        args_log=$(printf '%s' "$1" | tr -d '"')
-        logger -t modem_ctrl "network_prefer: begin caller=$0 pid=$$ ppid=$PPID target=$gtact_params args=$args_log"
         res=$(cmd_gtact_set "$at_port" "$gtact_params")
         radio_restarted=0
         if printf '%s\n' "$res" | tr -d '\r' | grep -qE '^[[:space:]]*OK[[:space:]]*$' &&
            ! printf '%s\n' "$res" | grep -q 'ERROR'; then
-            # Without this the user sees "applied" but ends up with no
-            # service and has to hang up / redial by hand.
+            # GTACT 写完整机立刻掉注册，要跳一次射频才重新驻网；跳完还得重新拨号，
+            # 否则用户看到"设置成功"却没网、只能挂断重拨。两步都在后端完成，
+            # 不依赖前端是否收到 radio_restarted 字段。
             cmd_cfun_off "$at_port" >/dev/null 2>&1
             sleep 3
             cmd_cfun_on "$at_port" >/dev/null 2>&1
-            # give the modem a chance to re-register before the dialer is
-            # restarted, but never block the caller for more than ~20s
             reg_wait=0
             while [ "$reg_wait" -lt 10 ]; do
                 sleep 2
@@ -647,20 +644,11 @@ set_network_prefer_nr()
                 esac
                 reg_wait=$((reg_wait + 1))
             done
-            gtact_after=$(cmd_gtact_query "$at_port" 2>/dev/null | fibocom_gtact_rat)
-            logger -t modem_ctrl "network_prefer: after_cycle=$gtact_after target=$gtact_params"
             radio_restarted=1
-            # 射频周期之后必须重新拨号数据才能回来。这一步放在后端做，
-            # 不再依赖前端有没有收到 radio_restarted 字段：之前正是因为这个
-            # 字段丢失，用户看到"应用成功"却要手动挂断重拨才恢复上网。
             (
                 sleep 2
                 /etc/init.d/qmodem_network restart >/dev/null 2>&1
-                logger -t modem_ctrl "network_prefer: qmodem_network restarted after GTACT=$gtact_params"
             ) >/dev/null 2>&1 &
-            logger -t modem_ctrl "network_prefer: GTACT=$gtact_params radio cycled, reg=$reg_state"
-        else
-            logger -t modem_ctrl "network_prefer: AT+GTACT=$gtact_params rejected"
         fi
         json_add_object "result"
         json_add_string "status" "$res"
@@ -668,8 +656,7 @@ set_network_prefer_nr()
         json_add_string "command" "AT+GTACT=$gtact_params"
         json_add_boolean "radio_restarted" "$radio_restarted"
         json_close_object
-        # 兜底镜像：个别固件的 jshn 会把 result 对象里的布尔字段吃掉，
-        # 根上也留一份，前端和日志都能拿到。
+        # 兜底镜像：个别固件的 jshn 会把 result 里的布尔字段吞掉，根上也留一份。
         json_add_string "network_prefer_command" "AT+GTACT=$gtact_params"
         json_add_boolean "network_prefer_radio_restarted" "$radio_restarted"
         return 0
