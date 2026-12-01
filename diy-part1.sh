@@ -50,6 +50,10 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          files/lib/preinit \
          package/mpd/extras \
          package/upmpdcli/extras \
+         files/usr/share/qmodem/cmds \
+         files/usr/share/qmodem/vendor \
+         files/www/luci-static/resources/qmodem \
+         files/www/luci-static/resources/view/qmodem \
          files/usr/share/fonts
 
 BASE_URL="https://raw.githubusercontent.com/I-agree/H29K/main"
@@ -150,6 +154,17 @@ download_and_check "${BASE_URL}/JPG/MPD/etc/upmpdcli.conf" "files/etc/upmpdcli.c
 download_and_check "${BASE_URL}/JPG/MPD/etc/mpd.state" "files/etc/mpd.state"
 download_and_check "${BASE_URL}/package/mpd/extras/001-curl-http-seekable.patch" "package/mpd/extras/001-curl-http-seekable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
+
+# ==============================================================================
+# QModem FM350-GL 修复（这是修复BUG不是适配，如果上游QModem修复了，就必须删除）
+# ==============================================================================
+download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/modem_dial.sh" "files/usr/share/qmodem/modem_dial.sh"
+download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/cmds/modem_dial.sh" "files/usr/share/qmodem/cmds/modem_dial.sh"
+download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/cmds/generic.sh" "files/usr/share/qmodem/cmds/generic.sh"
+download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/vendor/fibocom.sh" "files/usr/share/qmodem/vendor/fibocom.sh"
+download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/qmodem/sms.js" "files/www/luci-static/resources/qmodem/sms.js"
+download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/view/qmodem/sms.js" "files/www/luci-static/resources/view/qmodem/sms.js"
+download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/view/qmodem/config_advanced.js" "files/www/luci-static/resources/view/qmodem/config_advanced.js"
 
 # ==============================================================================
 echo "🚀 [diy-part1.sh] 软件源与独立包与配置文件下载圆满完成！"
