@@ -395,7 +395,9 @@ return view.extend({
 			'disabled': true,
 			'click': function() {
 				var selectedNetworks = [];
-				var checkboxes = document.querySelectorAll('input[name="network_' + modem.id + '"]:checked');
+				// 只在本区块内收集，避免页面上存在同名复选框（多实例/重复渲染）时把
+				// 别人的勾选项一起带上，导致明明只勾了 4G+5G 却发上去 3G+4G+5G。
+				var checkboxes = prefSelectionField.querySelectorAll('input[type="checkbox"]:checked');
 				checkboxes.forEach(function(cb) {
 					selectedNetworks.push(cb.value);
 				});
@@ -412,12 +414,15 @@ return view.extend({
 					if (result && result.result && result.result.success === false)
 						throw new Error(result.result.status || _('Failed to set network preference'));
 					if (result) {
-						var radioRestarted = !!(result.result && result.result.radio_restarted);
+						var radioRestarted = !!(result.result && result.result.radio_restarted) ||
+							!!result.network_prefer_radio_restarted;
 						if (radioRestarted) {
-							ui.addNotification(null, E('p', _('Network preference applied. Radio restarted and the modem is re-registering; the dial service will be restarted automatically.')), 'info');
-							restartDialService();
+							// 射频周期与重新拨号由后端 set_network_prefer 自己完成，
+							// 这里只提示，二次调用 init restart 会白白再断一次网。
+							// 提示里带上“实际发出的选择”，页面上一眼就能核对是不是漏改勾选。
+							ui.addNotification(null, E('p', _('Network preference applied (%s). The radio was restarted and the dial service recovers automatically in about 20-30 seconds.').format(selectedNetworks.join(', '))), 'info');
 						} else {
-							ui.addNotification(null, E('p', _('Network preference set successfully')), 'success');
+							ui.addNotification(null, E('p', _('Network preference set successfully (%s)').format(selectedNetworks.join(', '))), 'success');
 						}
 						// Refresh the preference display
 						self.loadNetworkPrefer(modem, currentPrefValue, prefSelectionField, submitButton);
@@ -1587,3 +1592,4 @@ return view.extend({
 	handleSave: null,
 	handleReset: null
 });
+//（注：内容由AI生成）
