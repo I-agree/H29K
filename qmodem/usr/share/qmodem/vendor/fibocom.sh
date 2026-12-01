@@ -325,7 +325,8 @@ fibocom_gtact_network_prefer_from_bands()
     elif [ "$has_umts" = "1" ]; then
         echo "1"
     else
-        echo "20"
+        # 三个列表都空：没法表达"禁用所有 RAT"，交给调用方报错
+        echo ""
     fi
 }
 
@@ -352,12 +353,18 @@ fibocom_gtact_lock_params()
 {
     local network_prefer_num bands_str
 
-    if [ "$platform" = "mediatek" ] && { [ "$band_class" = "LTE" ] || [ "$band_class" = "NR" ]; }; then
-        umts_bands=""
-        [ -n "$lte_bands" ] || lte_bands="$ALL_LTE_CODES"
-        [ -n "$nr_bands" ] || nr_bands="$ALL_NR_CODES"
-        bands_str=$(fibocom_normalize_band_list "$lte_bands,$nr_bands")
-        echo "17,6,6,$bands_str"
+    if [ "$platform" = "mediatek" ] && { [ "$band_class" = "UMTS" ] || [ "$band_class" = "LTE" ] || [ "$band_class" = "NR" ]; }; then
+        # 与其它页面保持联动：act 由三类频段列表实际内容推导，
+        # 某类清空就等于该 RAT 关闭（4G 只留 LTE → act=2，5G 只留 NR → 14）。
+        # 旧代码固定 17 并把空列表补成全部编码，才会出现"清空 = 全选"。
+        bands_str=$(fibocom_normalize_band_list "$umts_bands,$lte_bands,$nr_bands")
+        network_prefer_num=$(fibocom_gtact_network_prefer_from_bands)
+        [ -z "$network_prefer_num" ] && return
+        if [ -z "$bands_str" ]; then
+            echo "$network_prefer_num"
+        else
+            echo "$network_prefer_num,6,6,$bands_str"
+        fi
         return
     fi
 
@@ -451,17 +458,17 @@ get_mode()
 #设置拨号模式
 set_mode()
 {
-    local mode_config=$1
+    local mode_config="$1"
+    mode_num=""
+
     case "$platform" in
         "qualcomm")
             case "$mode_config" in
                 "qmi") mode_num="32" ;;
-                # "gobinet")  mode_num="32" ;;
                 "ecm") mode_num="18" ;;
                 "mbim") mode_num="30" ;;
                 "rndis") mode_num="24" ;;
                 "ncm") mode_num="18" ;;
-                *) mode_num="32" ;;
             esac
         ;;
         "unisoc")
@@ -470,37 +477,49 @@ set_mode()
                 "mbim") mode_num="40" ;;
                 "rndis") mode_num="38" ;;
                 "ncm") mode_num="36" ;;
-                *) mode_num="34" ;;
             esac
         ;;
         "mediatek")
             case "$mode_config" in
-                # "mbim") mode_num="40" ;;
-                # "rndis") mode_num="40" ;;
                 "rndis") mode_num="41" ;;
-                *) mode_num="41" ;;
+                "mbim") mode_num="29" ;;
             esac
         ;;
         "lte")
             case "$mode_config" in
-                    "qmi") mode_num="17" ;;
-                    "ecm") mode_num="18" ;;
-                    "rndis") mode_num="24" ;;
-                    "ncm") mode_num="18" ;;
-                    *) mode_num="32" ;;
-                esac
-            ;;
+                "qmi") mode_num="17" ;;
+                "ecm") mode_num="18" ;;
+                "rndis") mode_num="24" ;;
+                "ncm") mode_num="18" ;;
+            esac
+        ;;
         *)
             mode_num="32"
         ;;
     esac
 
-    #设置模组
+    # 之前 mediatek 分支把不认识的值一律当 rndis(41)：UI 上选别的模式也显示
+    # 成功，重读却是 rndis。现在改成明确失败，不静默改写用户的选择。
+    if [ -z "$mode_num" ]; then
+        json_add_object "result"
+        json_add_boolean "success" 0
+        json_add_string "status" "unsupported mode: $mode_config"
+        json_close_object
+        json_add_boolean "set_mode_success" 0
+        return 1
+    fi
+
     res=$(cmd_gtusbmode_set "$at_port" "$mode_num")
+    set_mode_ok=0
+    fibocom_at_ok "$res" && set_mode_ok=1
+
     json_add_object "result"
+    json_add_boolean "success" "$set_mode_ok"
     json_add_string "set_mode" "$res"
     json_add_string "mode" "$mode_config"
+    json_add_string "command" "AT+GTUSBMODE=$mode_num"
     json_close_object
+    json_add_boolean "set_mode_success" "$set_mode_ok"
 }
 
 # Read the first RAT value independently of spacing and serial CRLF framing.
@@ -560,6 +579,12 @@ get_network_prefer_nr()
     json_add_string 4G $network_prefer_4g
     json_add_string 5G $network_prefer_5g
     json_close_object
+}
+
+fibocom_at_ok()
+{
+    printf '%s\n' "$1" | tr -d '\r' | grep -qE '^[[:space:]]*OK[[:space:]]*$' &&
+    ! printf '%s\n' "$1" | grep -q 'ERROR'
 }
 
 fibocom_gtact_set_result()
@@ -626,39 +651,52 @@ set_network_prefer_nr()
         gtact_params="${network_prefer_num:-20}"
         res=$(cmd_gtact_set "$at_port" "$gtact_params")
         radio_restarted=0
-        if printf '%s\n' "$res" | tr -d '\r' | grep -qE '^[[:space:]]*OK[[:space:]]*$' &&
-           ! printf '%s\n' "$res" | grep -q 'ERROR'; then
-            # GTACT 写完整机立刻掉注册，要跳一次射频才重新驻网；跳完还得重新拨号，
-            # 否则用户看到"设置成功"却没网、只能挂断重拨。两步都在后端完成，
-            # 不依赖前端是否收到 radio_restarted 字段。
-            cmd_cfun_off "$at_port" >/dev/null 2>&1
-            sleep 3
-            cmd_cfun_on "$at_port" >/dev/null 2>&1
-            reg_wait=0
-            while [ "$reg_wait" -lt 10 ]; do
-                sleep 2
-                reg_state=$(cmd_cereg_query "$at_port" 2>/dev/null | tr -d '\r' \
-                    | grep -m1 '+CEREG:' | sed 's/.*:[[:space:]]*//')
-                case "$reg_state" in
-                    0,1*|0,5*) break ;;
-                esac
-                reg_wait=$((reg_wait + 1))
+        if fibocom_at_ok "$res"; then
+            # 先快速读回 act 核对（射频周期不会改变 act/频段），确认命令真生效
+            prefer_want="${gtact_params%%,*}"
+            prefer_now=""
+            prefer_try=0
+            while [ "$prefer_try" -lt 3 ]; do
+                prefer_now=$(cmd_gtact_query "$at_port" 2>/dev/null | fibocom_gtact_rat)
+                [ -n "$prefer_now" ] && [ "$prefer_now" = "$prefer_want" ] && break
+                sleep 1
+                prefer_try=$((prefer_try + 1))
             done
+            [ "$prefer_now" = "$prefer_want" ] && network_prefer_ok=1 || network_prefer_ok=0
             radio_restarted=1
+            # CFUN 周期 + 等驻网 + 重拨全部放后台执行。原来这里是同步阻塞
+            # （最多 20 多秒），前端 rpc 会先超时，于是"应用成功却报 XHR timeout"。
             (
-                sleep 2
+                sleep 1
+                cmd_cfun_off "$at_port" >/dev/null 2>&1
+                sleep 3
+                cmd_cfun_on "$at_port" >/dev/null 2>&1
+                reg_wait=0
+                while [ "$reg_wait" -lt 15 ]; do
+                    # 1 秒一探，一驻网就立刻重拨（原来 2 秒×10，最坏白等 20 秒）
+                    reg_state=$(cmd_cereg_query "$at_port" 2>/dev/null | tr -d '\r' \
+                        | grep -m1 '+CEREG:' | sed 's/.*:[[:space:]]*//')
+                    case "$reg_state" in
+                        0,1*|0,5*) break ;;
+                    esac
+                    sleep 1
+                    reg_wait=$((reg_wait + 1))
+                done
                 /etc/init.d/qmodem_network restart >/dev/null 2>&1
             ) >/dev/null 2>&1 &
+        else
+            network_prefer_ok=0
         fi
         json_add_object "result"
+        json_add_boolean "success" "$network_prefer_ok"
         json_add_string "status" "$res"
-        fibocom_gtact_set_result "$res"
         json_add_string "command" "AT+GTACT=$gtact_params"
         json_add_boolean "radio_restarted" "$radio_restarted"
         json_close_object
         # 兜底镜像：个别固件的 jshn 会把 result 里的布尔字段吞掉，根上也留一份。
         json_add_string "network_prefer_command" "AT+GTACT=$gtact_params"
         json_add_boolean "network_prefer_radio_restarted" "$radio_restarted"
+        json_add_boolean "network_prefer_success" "$network_prefer_ok"
         return 0
     fi
 
@@ -682,11 +720,14 @@ set_network_prefer_nr()
     gtact_params=$(fibocom_gtact_params "${network_prefer_num:-20}" "$bands_str")
 
     res=$(cmd_gtact_set "$at_port" "$gtact_params")
+    network_prefer_ok=0
+    fibocom_at_ok "$res" && network_prefer_ok=1
     json_add_object "result"
+    json_add_boolean "success" "$network_prefer_ok"
     json_add_string "status" "$res"
-    fibocom_gtact_set_result "$res"
     json_add_string "command" "AT+GTACT=$gtact_params"
     json_close_object
+    json_add_boolean "network_prefer_success" "$network_prefer_ok"
 }
 
 #获取网络偏好
@@ -746,14 +787,17 @@ set_network_prefer_lte()
 
     #设置模组
     res=$(cmd_gtact_set "$at_port" "$network_prefer_num")
+    network_prefer_ok=0
+    fibocom_at_ok "$res" && network_prefer_ok=1
     json_add_object "result"
+    json_add_boolean "success" "$network_prefer_ok"
     json_add_string "status" "$res"
-    fibocom_gtact_set_result "$res"
     json_add_string raw "$1"
     json_add_string "network_prefer_num" "$network_prefer_num"
     json_add_string "network_prefer_3g" "$network_prefer_3g"
     json_add_string "network_prefer_4g" "$network_prefer_4g"
     json_close_object
+    json_add_boolean "network_prefer_success" "$network_prefer_ok"
 }
 
 get_network_prefer()
@@ -970,7 +1014,6 @@ get_imei()
 set_imei()
 {
     imei="$1"
-    #重定向stderr
     case "$platform" in
         "mediatek")
             res=$(cmd_egmrext_set_imei "$at_port" "$imei") 2>&1
@@ -982,11 +1025,24 @@ set_imei()
             res=$(cmd_gtsn_set_imei "$at_port" "$imei") 2>&1
             ;;
     esac
-    json_select "result"
-    json_add_string "set_imei" "$res"
-    json_close_object
+
+    set_imei_ok=0
+    fibocom_at_ok "$res" && set_imei_ok=1
+
+    # 读回当前 IMEI 给页面显示；写入被拒时一眼就能看出来
     get_imei
 
+    if json_select "result" 2>/dev/null; then
+        json_add_boolean "success" "$set_imei_ok"
+        json_add_string "set_imei" "$res"
+        json_select ".."
+    else
+        json_add_object "result"
+        json_add_boolean "success" "$set_imei_ok"
+        json_add_string "set_imei" "$res"
+        json_close_object
+    fi
+    json_add_boolean "set_imei_success" "$set_imei_ok"
 }
 
 #网络信息
@@ -1182,9 +1238,26 @@ get_lockband_lte()
 
 set_lockband()
 {
-    config=$1
-    band_class=$(echo $config | jq -r '.band_class')
-    lock_band=$(echo $config | jq -r '.lock_band')
+    # "$*" 而不是 "$1"：命令行入口（modem_ctrl.sh set_lockband $3）会把带空格的
+    # JSON 拆成多个参数，这里重新拼回去；rpcd 路径本来就传一个完整参数。
+    # 之前是 echo $config | jq，同样在空格处拆词，jq 解析失败后 band_class/
+    # lock_band 都为空，最后按"全部频段"下发 —— 页面上看到的就是应用之后又恢复全选。
+    config="$*"
+    band_class=$(printf '%s' "$config" | jq -r '.band_class' 2>/dev/null)
+    lock_band=$(printf '%s' "$config" | jq -r '.lock_band' 2>/dev/null | tr -d '\r')
+    lock_band=$(printf '%s' "$lock_band" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    case "$band_class" in
+        "UMTS"|"LTE"|"NR")
+            ;;
+        *)
+            json_add_object "result"
+            json_add_string "status" "invalid config"
+            json_add_boolean "success" false
+            json_close_object
+            json_add_boolean "lockband_success" false
+            return 1
+            ;;
+    esac
     case $platform in
         "qualcomm")
             set_lockband_nr
@@ -1208,7 +1281,14 @@ set_lockband()
     json_add_string "config" "$config"
     json_add_string "band_class" "$band_class"
     json_add_string "lock_band" "$lock_band"
+    json_add_string "applied_bands" "${applied_bands:-$lock_band}"
+    json_add_boolean "success" "${lockband_ok:-0}"
+    json_add_boolean "radio_restarted" "${radio_restarted:-0}"
     json_close_object
+    # 根上镜像：个别固件的 jshn 会把 result 对象里除第一个字段以外的都吃掉
+    [ -n "$set_lockband_command" ] && json_add_string "lockband_command" "$set_lockband_command"
+    json_add_boolean "lockband_success" "${lockband_ok:-0}"
+    json_add_boolean "lockband_radio_restarted" "${radio_restarted:-0}"
 }
 
 #设置锁频
@@ -1248,10 +1328,75 @@ set_lockband_nr()
             ;;
     esac
 
+    case "$band_class" in
+        "UMTS") branch_bands="$umts_bands" ;;
+        "LTE")  branch_bands="$lte_bands" ;;
+        "NR")   branch_bands="$nr_bands" ;;
+    esac
+    if [ -z "$branch_bands" ] && [ -n "$lock_band" ]; then
+        res="ERROR: no valid band code in '$lock_band'"
+        lockband_ok=0
+        return
+    fi
+
     gtact_params=$(fibocom_gtact_lock_params)
+    if [ -z "$gtact_params" ]; then
+        res="ERROR: no band selected"
+        set_lockband_command=""
+        lockband_ok=0
+        applied_bands=""
+        return
+    fi
 
     res=$(cmd_gtact_set "$at_port" "$gtact_params")
     set_lockband_command="AT+GTACT=$gtact_params"
+    lockband_ok=0
+    radio_restarted=0
+    applied_bands=""
+    if fibocom_at_ok "$res"; then
+        # 读回核对：模组可能接受命令却忽略频段段，不能只凭 OK 报成功
+        # （先读回，射频周期放在后台，避免 rpc 超时）；最多重试 3 次等模组状态落盘
+        lockband_try=0
+        while [ "$lockband_try" -lt 3 ]; do
+            readback=$(cmd_gtact_query "$at_port" 2>/dev/null | grep "+GTACT:" | head -n1)
+            umts_bands=""; lte_bands=""; nr_bands=""
+            fibocom_gtact_parse_current_bands "$readback"
+            case "$band_class" in
+                "UMTS") applied_bands="$umts_bands" ;;
+                "LTE")  applied_bands="$lte_bands" ;;
+                "NR")   applied_bands="$nr_bands" ;;
+            esac
+            if [ "$(printf '%s' "$branch_bands" | tr ',' '\n' | sort -n)" = \
+                 "$(printf '%s' "$applied_bands" | tr ',' '\n' | sort -n)" ]; then
+                lockband_ok=1
+                break
+            fi
+            lockband_ok=0
+            sleep 1
+            lockband_try=$((lockband_try + 1))
+        done
+        if [ "$platform" = "mediatek" ]; then
+            radio_restarted=1
+            (
+                sleep 1
+                cmd_cfun_off "$at_port" >/dev/null 2>&1
+                sleep 3
+                cmd_cfun_on "$at_port" >/dev/null 2>&1
+                reg_wait=0
+                while [ "$reg_wait" -lt 15 ]; do
+                    # 1 秒一探，一驻网就立刻重拨（原来 2 秒×10，最坏白等 20 秒）
+                    reg_state=$(cmd_cereg_query "$at_port" 2>/dev/null | tr -d '\r' \
+                        | grep -m1 '+CEREG:' | sed 's/.*:[[:space:]]*//')
+                    case "$reg_state" in
+                        0,1*|0,5*) break ;;
+                    esac
+                    sleep 1
+                    reg_wait=$((reg_wait + 1))
+                done
+                /etc/init.d/qmodem_network restart >/dev/null 2>&1
+            ) >/dev/null 2>&1 &
+        fi
+    fi
 }
 
 set_lockband_lte()
@@ -1378,27 +1523,57 @@ get_neighborcell()
 }
 
 set_neighborcell(){
-    json_param=$1
-    rat=$(echo $json_param | jq -r '.rat')
-    pci=$(echo $json_param | jq -r '.pci')
-    arfcn=$(echo $json_param | jq -r '.arfcn')
-    band=$(echo $json_param | jq -r '.band')
-    scs=$(echo $json_param | jq -r '.scs')
-    en_boot_hook=$(echo $json_param | jq -r '.en_boot_hook // empty')
+    json_param="$*"
+    rat=$(printf '%s' "$json_param" | jq -r '.rat' 2>/dev/null)
+    pci=$(printf '%s' "$json_param" | jq -r '.pci' 2>/dev/null)
+    arfcn=$(printf '%s' "$json_param" | jq -r '.arfcn' 2>/dev/null)
+    band=$(printf '%s' "$json_param" | jq -r '.band' 2>/dev/null)
+    scs=$(printf '%s' "$json_param" | jq -r '.scs' 2>/dev/null)
+    en_boot_hook=$(printf '%s' "$json_param" | jq -r '.en_boot_hook // empty' 2>/dev/null)
+    [ "$pci" = "null" ] && pci=""
+    [ "$arfcn" = "null" ] && arfcn=""
+    [ "$band" = "null" ] && band=""
+    [ "$scs" = "null" ] && scs=""
+
     lockcell_all
-    json_select "result"
-    json_add_string "setlockcell" "$res"
-    json_add_string "rat" "$rat"
-    json_add_string "pci" "$pci"
-    json_add_string "arfcn" "$arfcn"
-    json_add_string "band" "$band"
-    json_add_string "scs" "$scs"
-    if qmodem_bool_enabled "$(uci -q get "qmodem.${config_section}.lockcell_boot_hook_enabled")"; then
-        json_add_boolean "boot_hook_enabled" 1
-    else
-        json_add_boolean "boot_hook_enabled" 0
+
+    # 读回 +GTCELLLOCK 核对：命令被接受但状态没变（或反了）不能报成功
+    lockcell_ok=0
+    lockcell_expect=1
+    [ -z "$pci" ] && [ -z "$arfcn" ] && lockcell_expect=0
+    if fibocom_at_ok "$res"; then
+        lockcell_status=""
+        lockcell_wait=0
+        while [ "$lockcell_wait" -lt 3 ]; do
+            lockcell_status=$(cmd_gtcelllock_query "$at_port" 2>/dev/null | grep "+GTCELLLOCK:" | head -n1 \
+                | sed 's/+GTCELLLOCK:[[:space:]]*//' | tr -d '\r' | cut -d',' -f1 | tr -d ' ')
+            [ "$lockcell_status" = "$lockcell_expect" ] && { lockcell_ok=1; break; }
+            sleep 2
+            lockcell_wait=$((lockcell_wait + 1))
+        done
     fi
-    json_close_object
+
+    if json_select "result" 2>/dev/null; then
+        json_add_boolean "success" "$lockcell_ok"
+        json_add_string "setlockcell" "$res"
+        json_add_string "rat" "$rat"
+        json_add_string "pci" "$pci"
+        json_add_string "arfcn" "$arfcn"
+        json_add_string "band" "$band"
+        json_add_string "scs" "$scs"
+        if qmodem_bool_enabled "$(uci -q get "qmodem.${config_section}.lockcell_boot_hook_enabled")"; then
+            json_add_boolean "boot_hook_enabled" 1
+        else
+            json_add_boolean "boot_hook_enabled" 0
+        fi
+        json_select ".."
+    else
+        json_add_object "result"
+        json_add_boolean "success" "$lockcell_ok"
+        json_add_string "setlockcell" "$res"
+        json_close_object
+    fi
+    json_add_boolean "setlockcell_success" "$lockcell_ok"
 }
 
 lockcell_all(){
