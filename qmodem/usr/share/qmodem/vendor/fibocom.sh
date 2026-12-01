@@ -503,7 +503,7 @@ set_mode()
     if [ -z "$mode_num" ]; then
         json_add_object "result"
         json_add_boolean "success" 0
-        json_add_string "status" "unsupported mode: $mode_config"
+        json_add_string "status" "不支持的工作模式：$mode_config"
         json_close_object
         json_add_boolean "set_mode_success" 0
         return 1
@@ -569,7 +569,7 @@ get_network_prefer_nr()
             network_prefer_5g="1"
         ;;
         *)
-            json_add_string "error" "Invalid or unsupported GTACT response"
+            json_add_string "error" "GTACT 响应无效或不受支持"
             return 1
         ;;
     esac
@@ -751,7 +751,7 @@ get_network_prefer_lte()
             network_prefer_4g="1"
         ;;
         *)
-            json_add_string "error" "Invalid or unsupported GTACT response"
+            json_add_string "error" "GTACT 响应无效或不受支持"
             return 1
         ;;
     esac
@@ -1251,7 +1251,7 @@ set_lockband()
             ;;
         *)
             json_add_object "result"
-            json_add_string "status" "invalid config"
+            json_add_string "status" "配置无效"
             json_add_boolean "success" false
             json_close_object
             json_add_boolean "lockband_success" false
@@ -1334,14 +1334,14 @@ set_lockband_nr()
         "NR")   branch_bands="$nr_bands" ;;
     esac
     if [ -z "$branch_bands" ] && [ -n "$lock_band" ]; then
-        res="ERROR: no valid band code in '$lock_band'"
+        res="错误：'$lock_band' 中没有有效的频段码"
         lockband_ok=0
         return
     fi
 
     gtact_params=$(fibocom_gtact_lock_params)
     if [ -z "$gtact_params" ]; then
-        res="ERROR: no band selected"
+        res="错误：未选择任何频段"
         set_lockband_command=""
         lockband_ok=0
         applied_bands=""
@@ -2303,4 +2303,3 @@ clear_usage_stats()
         json_add_boolean "result" 0
     fi
 }
-#（注：内容由AI生成）
