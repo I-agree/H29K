@@ -168,6 +168,17 @@ fail_json() {
 	exit 0
 }
 
+# bluetoothd 是否在运行。停服态下 bluetoothctl 连不上 BlueZ/dbus 会长时间
+# 挂起（实测 devices 要 48 秒才报 No default controller），所以凡是要调
+# bluetoothctl 的路径，先判这个：不在就直接出空 JSON / 明确提示，绝不调子进程。
+bt_running() {
+	pidof bluetoothd >/dev/null 2>&1
+}
+
+bt_require() {
+	bt_running || fail_json "蓝牙服务未运行，请先在上方开启蓝牙"
+}
+
 # ---------------------------- JSON builders --------------------------------
 
 device_json() {
@@ -315,21 +326,27 @@ config_json() {
 # ------------------------------- commands ----------------------------------
 
 cmd_summary() {
-	show=$(run_lim 8 "$BTCTL" show 2>&1)
-	addr=$(printf '%s\n' "$show" | sed -n 's/^Controller \([0-9A-Fa-f:]\{17\}\).*/\1/p' | head -n 1)
-	[ -z "$addr" ] && addr=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Address:[[:space:]]*//p' | head -n 1)
-	name=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Alias:[[:space:]]*//p'     | head -n 1)
-	[ -z "$name" ] && name=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Name:[[:space:]]*//p' | head -n 1)
-	powered=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Powered:[[:space:]]*//p' | head -n 1)
-	disc=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Discoverable:[[:space:]]*//p' | head -n 1)
-	pair=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Pairable:[[:space:]]*//p' | head -n 1)
-
-	bd=no; pidof bluetoothd >/dev/null 2>&1 && bd=yes
+	bd=no; bt_running && bd=yes
 	hci0=no; [ -e /sys/class/bluetooth/hci0 ] && hci0=yes
 	ba=no; pidof bluealsad >/dev/null 2>&1 && ba=yes
 
-	paired_count=$(run_lim 10 "$BTCTL" devices Paired 2>/dev/null | grep -c '^Device ')
-	conn_count=$(run_lim 10 "$BTCTL" devices Connected 2>/dev/null | grep -c '^Device ')
+	addr=""; name=""; powered=""; disc=""; pair=""
+	paired_count=0; conn_count=0
+
+	# 服务没跑就不碰 bluetoothctl：停服态它会挂到超时，拖垮整页加载
+	if [ "$bd" = yes ]; then
+		show=$(run_lim 8 "$BTCTL" show 2>&1)
+		addr=$(printf '%s\n' "$show" | sed -n 's/^Controller \([0-9A-Fa-f:]\{17\}\).*/\1/p' | head -n 1)
+		[ -z "$addr" ] && addr=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Address:[[:space:]]*//p' | head -n 1)
+		name=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Alias:[[:space:]]*//p'     | head -n 1)
+		[ -z "$name" ] && name=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Name:[[:space:]]*//p' | head -n 1)
+		powered=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Powered:[[:space:]]*//p' | head -n 1)
+		disc=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Discoverable:[[:space:]]*//p' | head -n 1)
+		pair=$(printf '%s\n' "$show" | sed -n 's/^[[:space:]]*Pairable:[[:space:]]*//p' | head -n 1)
+
+		paired_count=$(run_lim 10 "$BTCTL" devices Paired 2>/dev/null | grep -c '^Device ')
+		conn_count=$(run_lim 10 "$BTCTL" devices Connected 2>/dev/null | grep -c '^Device ')
+	fi
 
 	# 双渲染器是固定分工，面板不再提供切换：
 	#   音频 → MPD 独占 bluealsa 常开（投送列表里叫“H29K 投音”）
@@ -348,12 +365,17 @@ cmd_summary() {
 }
 
 cmd_devices() {
+	if ! bt_running; then
+		printf '{"ok":true,"devices":[]}\n'
+		return 0
+	fi
 	printf '{"ok":true,"devices":'
 	print_devices_array
 	printf '}\n'
 }
 
 cmd_scan() {
+	bt_require
 	dur=${1:-8}
 	case "$dur" in ''|*[!0-9]*) dur=8 ;; esac
 	[ "$dur" -lt 4 ]  && dur=4
@@ -415,6 +437,7 @@ cmd_scan() {
 cmd_pair() {
 	mac=$(norm_mac "$1")
 	valid_mac "$mac" || fail_json "MAC 地址无效"
+	bt_require
 
 	"$BTCTL" power on >/dev/null 2>&1
 
@@ -483,6 +506,7 @@ cmd_pair() {
 cmd_connect() {
 	mac=$(norm_mac "$1")
 	valid_mac "$mac" || fail_json "MAC 地址无效"
+	bt_require
 
 	"$BTCTL" power on >/dev/null 2>&1
 	out=$("$BTCTL" connect "$mac" 2>&1)
@@ -504,6 +528,7 @@ cmd_connect() {
 cmd_disconnect() {
 	mac=$(norm_mac "$1")
 	valid_mac "$mac" || fail_json "MAC 地址无效"
+	bt_require
 
 	out=$("$BTCTL" disconnect "$mac" 2>&1)
 	i=0
@@ -520,6 +545,7 @@ cmd_disconnect() {
 cmd_trust() {
 	mac=$(norm_mac "$1")
 	valid_mac "$mac" || fail_json "MAC 地址无效"
+	bt_require
 	if [ "$2" = "0" ]; then
 		"$BTCTL" untrust "$mac" >/dev/null 2>&1
 		msg="已取消信任"
@@ -535,6 +561,7 @@ cmd_alias() {
 	# 再落到本地缓存，保证界面永远有名字可显示
 	mac=$(norm_mac "$1")
 	valid_mac "$mac" || fail_json "MAC 地址无效"
+	bt_require
 	an=$2
 	[ -z "$an" ] && fail_json "设备名称不能为空"
 	if printf '%s' "$an" | grep -q '[[:cntrl:]]'; then
@@ -564,6 +591,7 @@ cmd_alias() {
 cmd_remove() {
 	mac=$(norm_mac "$1")
 	valid_mac "$mac" || fail_json "MAC 地址无效"
+	bt_require
 	"$BTCTL" remove "$mac" >/dev/null 2>&1
 	cmd_autodev "$mac" 0 >/dev/null 2>&1
 	name_cache_del "$mac"
@@ -586,27 +614,31 @@ cmd_enable() {
 
 	if [ "$want" = "1" ]; then
 		rfkill_set unblock
-		/etc/init.d/dbus start 2>/dev/null
-		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd enable 2>/dev/null
-		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd start 2>/dev/null
-		/etc/init.d/btmanager start 2>/dev/null
+		/etc/init.d/dbus start >/dev/null 2>&1
+		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd enable >/dev/null 2>&1
+		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd start >/dev/null 2>&1
+		/etc/init.d/btmanager start >/dev/null 2>&1
 		# 音频后端（bluez-alsa）跟着一起起来，否则 A2DP 流没人消费，耳机几秒就断
-		[ -x /etc/init.d/bluealsa ] && /etc/init.d/bluealsa start 2>/dev/null
+		[ -x /etc/init.d/bluealsa ] && /etc/init.d/bluealsa start >/dev/null 2>&1
 		# 音频只有 MPD 这一路：蓝牙一开就把 MPD 那套拉起来，耳机才有常开的消费端
-		[ -x /etc/init.d/mpd ]      && /etc/init.d/mpd start 2>/dev/null
-		[ -x /etc/init.d/upmpdcli ] && /etc/init.d/upmpdcli start 2>/dev/null
-		sleep 3
+		[ -x /etc/init.d/mpd ]      && /etc/init.d/mpd start >/dev/null 2>&1
+		[ -x /etc/init.d/upmpdcli ] && /etc/init.d/upmpdcli start >/dev/null 2>&1
+		# 等 bluetoothd 真正起来（最多 6 秒），而不是固定 sleep 后回半态快照
+		i=0; while [ $i -lt 6 ]; do bt_running && break; sleep 1; i=$((i + 1)); done
 		printf '{"ok":true,"enabled":true,"stored":"%s","message":"%s"}\n' "$stored" "$(json_esc "蓝牙已开启")"
 	else
 		# 先停消费端，再停 bluealsa，避免 PCM 被占着时后端退出报错
-		[ -x /etc/init.d/upmpdcli ] && /etc/init.d/upmpdcli stop 2>/dev/null
-		[ -x /etc/init.d/mpd ]      && /etc/init.d/mpd stop 2>/dev/null
-		[ -x /etc/init.d/bluealsa ] && /etc/init.d/bluealsa stop 2>/dev/null
-		/etc/init.d/btmanager stop 2>/dev/null
-		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd stop 2>/dev/null
+		[ -x /etc/init.d/upmpdcli ] && /etc/init.d/upmpdcli stop >/dev/null 2>&1
+		[ -x /etc/init.d/mpd ]      && /etc/init.d/mpd stop >/dev/null 2>&1
+		[ -x /etc/init.d/bluealsa ] && /etc/init.d/bluealsa stop >/dev/null 2>&1
+		/etc/init.d/btmanager stop >/dev/null 2>&1
+		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd stop >/dev/null 2>&1
 		# 同时移除开机自启，避免下次启动又拉起来
-		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd disable 2>/dev/null
+		[ -x /etc/init.d/bluetoothd ] && /etc/init.d/bluetoothd disable >/dev/null 2>&1
 		rfkill_set block
+
+		# 等 bluetoothd 真正退出（最多 4 秒），避免前端紧接着读到半停快照
+		i=0; while [ $i -lt 4 ]; do bt_running || break; sleep 1; i=$((i + 1)); done
 
 		# 声音还指着 bluealsa 的话，关蓝牙后 alsasink 打不开（连带音轨的视频都会失败），
 		# 这里自动切回 HDMI，避免关个蓝牙把投屏也弄坏
@@ -616,7 +648,7 @@ cmd_enable() {
 		bluealsa*)
 			uci -q set gmediarender.main.audiodevice=plughw:0,0 2>/dev/null &&
 				uci -q commit gmediarender 2>/dev/null
-			[ -x /etc/init.d/gmediarender ] && /etc/init.d/gmediarender restart 2>/dev/null
+			[ -x /etc/init.d/gmediarender ] && /etc/init.d/gmediarender restart >/dev/null 2>&1
 			note="（DLNA 声音已自动切回 HDMI）"
 			;;
 		esac
@@ -626,6 +658,7 @@ cmd_enable() {
 }
 
 cmd_name() {
+	bt_require
 	new=$1
 
 	# 空值 = 恢复 BlueZ 默认别名
@@ -667,6 +700,7 @@ cmd_power() {
 		on|off) ;;
 		*) fail_json "参数必须是 on 或 off" ;;
 	esac
+	bt_require
 	"$BTCTL" power "$1" >/dev/null 2>&1
 	printf '{"ok":true,"message":"%s"}\n' "$(json_esc "适配器已$([ "$1" = on ] && echo 上电 || echo 下电)")"
 }
