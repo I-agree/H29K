@@ -578,10 +578,10 @@ set_network_prefer_nr()
 {
     local bands_str
 
-    network_prefer_3g=$(echo $1 |jq -r 'contains(["3G"])')
-    network_prefer_4g=$(echo $1 |jq -r 'contains(["4G"])')
-    network_prefer_5g=$(echo $1 |jq -r 'contains(["5G"])')
-    count=$(echo $1 |jq -r 'length')
+    network_prefer_3g=$(printf '%s' "$1" | jq -r 'contains(["3G"])')
+    network_prefer_4g=$(printf '%s' "$1" | jq -r 'contains(["4G"])')
+    network_prefer_5g=$(printf '%s' "$1" | jq -r 'contains(["5G"])')
+    count=$(printf '%s' "$1" | jq -r 'length')
     case "$count" in
         "1")
             if [ "$network_prefer_3g" = "true" ]; then
@@ -624,6 +624,8 @@ set_network_prefer_nr()
     #     and the data link dies until the radio is cycled.
     if [ "$platform" = "mediatek" ]; then
         gtact_params="${network_prefer_num:-20}"
+        args_log=$(printf '%s' "$1" | tr -d '"')
+        logger -t modem_ctrl "network_prefer: begin caller=$0 pid=$$ ppid=$PPID target=$gtact_params args=$args_log"
         res=$(cmd_gtact_set "$at_port" "$gtact_params")
         radio_restarted=0
         if printf '%s\n' "$res" | tr -d '\r' | grep -qE '^[[:space:]]*OK[[:space:]]*$' &&
@@ -645,7 +647,20 @@ set_network_prefer_nr()
                 esac
                 reg_wait=$((reg_wait + 1))
             done
+            gtact_after=$(cmd_gtact_query "$at_port" 2>/dev/null | fibocom_gtact_rat)
+            logger -t modem_ctrl "network_prefer: after_cycle=$gtact_after target=$gtact_params"
             radio_restarted=1
+            # 射频周期之后必须重新拨号数据才能回来。这一步放在后端做，
+            # 不再依赖前端有没有收到 radio_restarted 字段：之前正是因为这个
+            # 字段丢失，用户看到"应用成功"却要手动挂断重拨才恢复上网。
+            (
+                sleep 2
+                /etc/init.d/qmodem_network restart >/dev/null 2>&1
+                logger -t modem_ctrl "network_prefer: qmodem_network restarted after GTACT=$gtact_params"
+            ) >/dev/null 2>&1 &
+            logger -t modem_ctrl "network_prefer: GTACT=$gtact_params radio cycled, reg=$reg_state"
+        else
+            logger -t modem_ctrl "network_prefer: AT+GTACT=$gtact_params rejected"
         fi
         json_add_object "result"
         json_add_string "status" "$res"
@@ -653,6 +668,10 @@ set_network_prefer_nr()
         json_add_string "command" "AT+GTACT=$gtact_params"
         json_add_boolean "radio_restarted" "$radio_restarted"
         json_close_object
+        # 兜底镜像：个别固件的 jshn 会把 result 对象里的布尔字段吃掉，
+        # 根上也留一份，前端和日志都能拿到。
+        json_add_string "network_prefer_command" "AT+GTACT=$gtact_params"
+        json_add_boolean "network_prefer_radio_restarted" "$radio_restarted"
         return 0
     fi
 
@@ -719,9 +738,9 @@ get_network_prefer_lte()
 # $1:网络偏好配置
 set_network_prefer_lte()
 {
-    network_prefer_3g=$(echo $1 |jq -r 'contains(["3G"])')
-    network_prefer_4g=$(echo $1 |jq -r 'contains(["4G"])')
-    count=$(echo $1 |jq -r 'length')
+    network_prefer_3g=$(printf '%s' "$1" | jq -r 'contains(["3G"])')
+    network_prefer_4g=$(printf '%s' "$1" | jq -r 'contains(["4G"])')
+    count=$(printf '%s' "$1" | jq -r 'length')
     case "$count" in
         "1")
             if [ "$network_prefer_3g" = "true" ]; then
@@ -775,19 +794,19 @@ set_network_prefer()
 {
     case $platform in
         "qualcomm")
-            set_network_prefer_nr $1
+            set_network_prefer_nr "$1"
             ;;
         "unisoc")
-            set_network_prefer_nr $1
+            set_network_prefer_nr "$1"
             ;;
         "mediatek")
-            set_network_prefer_nr $1
+            set_network_prefer_nr "$1"
             ;;
         "lte")
-            set_network_prefer_lte $1
+            set_network_prefer_lte "$1"
             ;;
         *)
-            set_network_prefer_nr $1
+            set_network_prefer_nr "$1"
             ;;
     esac
 }
@@ -2122,3 +2141,4 @@ clear_usage_stats()
         json_add_boolean "result" 0
     fi
 }
+#（注：内容由AI生成）
