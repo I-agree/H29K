@@ -34,7 +34,6 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          files/lib/firmware \
          package/boot/uboot-rockchip/patches \
          package/kernel/aic8800/patches \
-         package/python-charset-normalizer \
          package/multimedia/gmediarender/extras \
          package/multimedia/gmediarender/files \
          package/multimedia/gmediarender/patches \
@@ -123,7 +122,6 @@ download_and_check "${BASE_URL}/JPG/system" "files/etc/config/system"
 download_and_check "${BASE_URL}/JPG/wireless" "files/etc/config/wireless"
 download_and_check "${BASE_URL}/JPG/smartdns" "files/etc/config/smartdns"
 download_and_check "${BASE_URL}/JPG/ksmbd" "files/etc/config/ksmbd"
-download_and_check "${BASE_URL}/package/python-charset-normalizer/Makefile" "package/python-charset-normalizer/Makefile"
 download_and_check "${BASE_URL}/package/multimedia/gmediarender/Makefile" "package/multimedia/gmediarender/Makefile"
 download_and_check "${BASE_URL}/package/multimedia/gmediarender/extras/0001-gst1-plugins-bad-enable-kmssink.patch" "package/multimedia/gmediarender/extras/0001-gst1-plugins-bad-enable-kmssink.patch"
 download_and_check "${BASE_URL}/package/multimedia/gmediarender/files/gmediarender.config" "package/multimedia/gmediarender/files/gmediarender.config"
