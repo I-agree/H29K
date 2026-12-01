@@ -485,6 +485,11 @@ CONFIG_HZ=250
 CONFIG_TCP_AO=y
 CONFIG_NETFILTER_EGRESS=y
 
+CONFIG_STACKPROTECTOR_STRONG=y
+CONFIG_SECURITY=y
+CONFIG_SECURITY_DMESG_RESTRICT=y
+CONFIG_RANDOMIZE_BASE=y
+
 # =================================================================
 # 🔄 调试
 # =================================================================
