@@ -53,6 +53,7 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          files/usr/share/qmodem/vendor \
          files/www/luci-static/resources/qmodem \
          files/www/luci-static/resources/view/qmodem \
+         qmodem-po \
          files/usr/share/fonts
 
 BASE_URL="https://raw.githubusercontent.com/I-agree/H29K/main"
@@ -163,6 +164,7 @@ download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/vendor/fibocom.sh" "file
 download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/qmodem/sms.js" "files/www/luci-static/resources/qmodem/sms.js"
 download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/view/qmodem/sms.js" "files/www/luci-static/resources/view/qmodem/sms.js"
 download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/view/qmodem/config_advanced.js" "files/www/luci-static/resources/view/qmodem/config_advanced.js"
+download_and_check "${BASE_URL}/qmodem/luci-app-qmodem-next.zh_Hans.po" "qmodem-po/luci-app-qmodem-next.zh_Hans.po"
 
 # ==============================================================================
 echo "🚀 [diy-part1.sh] 软件源与独立包与配置文件下载圆满完成！"
