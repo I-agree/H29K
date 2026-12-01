@@ -152,7 +152,6 @@ download_and_check "${BASE_URL}/package/mpd/extras/001-curl-http-seekable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/001-avtransport-position-event.patch" "package/upmpdcli/extras/001-avtransport-position-event.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch" "package/upmpdcli/extras/002-avtransport-xml-position-eventable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
-download_and_check "${BASE_URL}/package/upmpdcli/extras/004-upmpdcli-static-log-verbose.patch" "package/upmpdcli/extras/004-upmpdcli-static-log-verbose.patch"
 
 # ==============================================================================
 echo "🚀 [diy-part1.sh] 软件源与独立包与配置文件下载圆满完成！"
