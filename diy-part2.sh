@@ -171,6 +171,26 @@ chmod 0755 files/usr/share/qmodem/vendor/fibocom.sh
 chmod 0644 files/www/luci-static/resources/qmodem/sms.js
 chmod 0644 files/www/luci-static/resources/view/qmodem/sms.js
 chmod 0644 files/www/luci-static/resources/view/qmodem/config_advanced.js
+
+# --- 中文翻译：把 po 放进 luci-app-qmodem-next 源码，交给 luci.mk 编译 ---
+PO_SRC=qmodem-po/luci-app-qmodem-next.zh_Hans.po
+if [ ! -s "$PO_SRC" ]; then
+    echo "❌ 缺少 $PO_SRC（diy-part1 的下载可能失败了）"
+    exit 1
+fi
+
+PO_DIR=$(find feeds package -type d -path '*luci-app-qmodem-next/po/zh_Hans' 2>/dev/null | head -1)
+if [ -z "$PO_DIR" ]; then
+    echo "❌ 找不到 luci-app-qmodem-next/po/zh_Hans（feeds 没装好？）"
+    exit 1
+fi
+
+cp -f "$PO_SRC" "$PO_DIR/luci-app-qmodem-next.po"
+grep -q '扫描日志级别' "$PO_DIR/luci-app-qmodem-next.po" || {
+    echo "❌ po 落地失败：$PO_DIR/luci-app-qmodem-next.po 里没有中文词条"
+    exit 1
+}
+echo "✅ 中文 po 已注入 $PO_DIR"
 # ==============================================================================
 
 echo "🚀 H29K专用代码已经准备就绪，即将开始正式编译！"
