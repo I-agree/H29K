@@ -488,8 +488,8 @@ CONFIG_NETFILTER_EGRESS=y
 # =================================================================
 # 🔄 调试
 # =================================================================
-CONFIG_DEVMEM=y
-# CONFIG_STRICT_DEVMEM is not set
+# CONFIG_DEVMEM is not set
+CONFIG_STRICT_DEVMEM=y
 CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
 CONFIG_PM_DEBUG=y
@@ -504,6 +504,7 @@ CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=120
 CONFIG_SOFTLOCKUP_DETECTOR=y
 CONFIG_HARDLOCKUP_DETECTOR=y
 CONFIG_WQ_WATCHDOG=y
+# CONFIG_MAGIC_SYSRQ is not set
 
 # =================================================================
 # 🔄 蓝牙（BlueZ 5.x，HCI 由 aic8800 厂商驱动经 SDIO 提供）
