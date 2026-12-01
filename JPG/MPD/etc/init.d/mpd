@@ -42,7 +42,7 @@ apply_seed_volume() {
 	vol=$(seed_volume)
 	while [ "$i" -lt 15 ]; do
 		if ( printf 'status\nclose\n' | nc 127.0.0.1 6600 2>/dev/null | grep -q '^OK' ); then
-			( printf "setvol %s\nclose\n" "$vol" ) | nc 127.0.0.1 6600 2>/dev/null
+			( printf "setvol %s\nclose\n" "$vol" ) | nc 127.0.0.1 6600 >/dev/null 2>&1
 			return
 		fi
 		i=$((i + 1))
