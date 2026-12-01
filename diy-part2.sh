@@ -162,15 +162,15 @@ chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
 # ==============================================================
 
 # ==============================================================================
-# QModem FM350-GL 修复：权限 + 落地校验，等上游QModem修复以后，必须删除！
+# QModem FM350-GL 修复，等上游QModem修复以后，必须删除！
 # ==============================================================================
-chmod 755 files/usr/share/qmodem/modem_dial.sh
-chmod 755 files/usr/share/qmodem/cmds/modem_dial.sh
-chmod 755 files/usr/share/qmodem/cmds/generic.sh
-chmod 755 files/usr/share/qmodem/vendor/fibocom.sh
-chmod 644 files/www/luci-static/resources/qmodem/sms.js
-chmod 644 files/www/luci-static/resources/view/qmodem/sms.js
-chmod 644 files/www/luci-static/resources/view/qmodem/config_advanced.js
+chmod 0755 files/usr/share/qmodem/modem_dial.sh
+chmod 0755 files/usr/share/qmodem/cmds/modem_dial.sh
+chmod 0755 files/usr/share/qmodem/cmds/generic.sh
+chmod 0755 files/usr/share/qmodem/vendor/fibocom.sh
+chmod 0644 files/www/luci-static/resources/qmodem/sms.js
+chmod 0644 files/www/luci-static/resources/view/qmodem/sms.js
+chmod 0644 files/www/luci-static/resources/view/qmodem/config_advanced.js
 # ==============================================================================
 
 echo "🚀 H29K专用代码已经准备就绪，即将开始正式编译！"
