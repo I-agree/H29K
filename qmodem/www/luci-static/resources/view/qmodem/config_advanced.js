@@ -2,25 +2,7 @@
 'require view';
 'require ui';
 'require dom';
-'require rpc';
 'require qmodem.qmodem as qmodem';
-
-var callInitAction = rpc.declare({
-	object: 'luci',
-	method: 'setInitAction',
-	params: ['name', 'action'],
-	expect: { result: false }
-});
-
-// Changing the RAT makes the modem drop registration; the backend cycles the
-// radio (CFUN=0 -> CFUN=1) so it can re-attach.  The PDP/dial session does not
-// come back by itself, so restart the dial service the same way the dial page
-// does.  Without this the user ends up with "Applied" and no data.
-var restartDialService = function() {
-	callInitAction('qmodem_network', 'restart').catch(function() {
-		/* the service may not be running; nothing to recover */
-	});
-};
 
 return view.extend({
 	load: function() {
