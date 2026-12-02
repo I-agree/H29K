@@ -506,6 +506,8 @@ CONFIG_SECURITY_DMESG_RESTRICT=y
 # CONFIG_EVM is not set
 # CONFIG_NETLABEL is not set
 CONFIG_LSM=""
+# CONFIG_SECURITYFS is not set
+# CONFIG_PAGE_TABLE_CHECK is not set
 
 # =================================================================
 # 🔄 调试
