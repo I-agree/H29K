@@ -13,6 +13,15 @@ vendor_get_disabled_features(){
 
 debug_subject="fibocom_ctrl"
 
+# 读路径（base/sim/network/cell 信息、锁频段/邻区查询）会被 LuCI 概览页和
+# LED 脚本以 10~15 秒的节奏轮询，m_debug 走 logger notice 会把 syslog 刷满。
+# 这些 trace 默认静默，只有显式 QMODEM_DEBUG=1 时才输出，方便临时排查。
+m_trace()
+{
+    [ -n "${QMODEM_DEBUG:-}" ] || return 0
+    m_debug "$1"
+}
+
 fibocom_is_uint()
 {
     case "$1" in
@@ -889,7 +898,7 @@ get_temperature()
 #基本信息
 base_info()
 {
-    m_debug "Fibocom base info"
+    m_trace "Fibocom base info"
 
     #Name（名称）
     name=$(cmd_cgmm "$at_port" | grep "+CGMM: " | awk -F'"' '{print $2}')
@@ -931,7 +940,7 @@ fibocom_get_carrier()
 #SIM卡信息
 sim_info()
 {
-    m_debug "Fibocom sim info"
+    m_trace "Fibocom sim info"
     
     #SIM Slot（SIM卡卡槽）
 	sim_slot=$(cmd_gtdualsim_query "$at_port" | grep "+GTDUALSIM" | awk -F'"' '{print $2}' | sed 's/SUB//g')
@@ -1048,7 +1057,7 @@ set_imei()
 #网络信息
 network_info()
 {
-    m_debug "Fibocom network info"
+    m_trace "Fibocom network info"
     class="Network Information"
     #Network Type（网络类型）
     network_type=$(cmd_psrat_query "$at_port" | grep "+PSRAT:" | sed 's/+PSRAT: //g' | sed 's/\r//g')
@@ -1104,7 +1113,7 @@ get_lockband(){
 #锁频信息
 get_lockband_nr()
 {
-    m_debug "Fibocom get lockband info nr"
+    m_trace "Fibocom get lockband info nr"
     get_lockband_config_res=$(cmd_gtact_query "$at_port")
     get_available_band_res=$(cmd_gtact_list_query "$at_port")
     fibocom_gtact_load_available_bands "$get_available_band_res"
@@ -1156,7 +1165,7 @@ get_lockband_nr()
 #锁频信息
 get_lockband_lte()
 {
-    m_debug "Fibocom get lockband info lte"
+    m_trace "Fibocom get lockband info lte"
     get_lockband_config_res=$(cmd_gtact_query "$at_port" |grep GTACT: | sed 's/\r//g')
     get_available_band_res=$(cmd_gtact_list_query "$at_port" |grep GTACT: | sed 's/\r//g')
     json_add_object "UMTS"
@@ -1294,7 +1303,7 @@ set_lockband()
 #设置锁频
 set_lockband_nr_mediatek()
 {
-    m_debug "Fibocom set lockband info"
+    m_trace "Fibocom set lockband info"
     get_lockband_config_res=$(cmd_gtact_query "$at_port")
     network_prefer_config=$(echo $get_lockband_config_res |cut -d : -f 2| awk -F"," '{print $1}' |tr -d ' ')
     local lock_band="$network_prefer_config,6,3,$lock_band"
@@ -1303,7 +1312,7 @@ set_lockband_nr_mediatek()
 
 set_lockband_nr()
 {
-    m_debug "Fibocom set lockband info nr"
+    m_trace "Fibocom set lockband info nr"
 
     get_lockband_config_res=$(cmd_gtact_query "$at_port" | grep "+GTACT:" | head -n1)
     get_available_band_res=$(cmd_gtact_list_query "$at_port" | grep "+GTACT:" | head -n1)
@@ -1401,7 +1410,7 @@ set_lockband_nr()
 
 set_lockband_lte()
 {
-    m_debug "Fibocom set lte lockband"
+    m_trace "Fibocom set lte lockband"
     get_lockband_config_res=$(cmd_gtact_query "$at_port")
     network_prefer_config=$(echo $get_lockband_config_res |cut -d : -f 2| awk -F"," '{ print $1}' |tr -d ' ')
     local lock_band="$network_prefer_config,,,$lock_band"
@@ -1410,7 +1419,7 @@ set_lockband_lte()
 
 get_neighborcell()
 {
-    m_debug "Fibocom get neighborcell info"
+    m_trace "Fibocom get neighborcell info"
     cell_type="undefined"
     json_add_object "neighborcell"
     json_add_array "NR"
@@ -1426,7 +1435,7 @@ get_neighborcell()
         fi
         case $line in
             "1,9"*|"2,9"*)
-                m_debug "NR line:$line"
+                m_trace "NR line:$line"
                 tac=$(echo "$line" | awk -F',' '{print $5}')
                 cellid=$(echo "$line" | awk -F',' '{print $6}')
                 arfcn=$(echo "$line" | awk -F',' '{print $7}')
@@ -1750,7 +1759,7 @@ get_ecio()
 #小区信息
 cell_info()
 {
-    m_debug "Fibocom cell info"
+    m_trace "Fibocom cell info"
 
     response=$(cmd_gtccinfo_query "$at_port")
 
@@ -2303,3 +2312,4 @@ clear_usage_stats()
         json_add_boolean "result" 0
     fi
 }
+#（注：内容由AI生成）
