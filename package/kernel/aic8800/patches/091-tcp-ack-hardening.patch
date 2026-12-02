@@ -102,7 +102,7 @@
  		drop = 0;
  	} else {
  		len -= sizeof(struct tcphdr);
-@@ -174,16 +218,24 @@
+@@ -174,25 +218,32 @@
  
  			switch (opcode) {
  			case TCPOPT_EOL:
@@ -132,9 +132,11 @@
  
  				switch (opcode) {
  				/* TODO: Add other ignore opt */
-@@ -192,7 +244,6 @@
+ 				case TCPOPT_TIMESTAMP:
+ 					break;
  				case TCPOPT_WINDOW:
- 					if (*ptr < 15)
+-					if (*ptr < 15)
++					if (opsize >= 3 && *ptr < 15)
  						*win_scale = (1 << (*ptr));
 -					//printk("%d\n",*win_scale);
  					break;
