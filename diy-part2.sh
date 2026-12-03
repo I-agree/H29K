@@ -159,7 +159,6 @@ chmod 0755 files/etc/init.d/mpd
 chmod 0755 files/etc/init.d/upmpdcli
 chmod 0755 files/etc/uci-defaults/99-h29k-dualrenderer
 chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
-chmod 0600 files/etc/config/dhcp
 # ==============================================================
 
 # ==============================================================================
