@@ -170,8 +170,9 @@ mount_opts_for() {
 	#   noatime          不记录访问时间，减少写入，提升性能
 	#   background_gc=on 后台垃圾回收
 	case "$1" in
-		f2fs) echo "noatime,background_gc=on" ;;
-		*)    echo "noatime" ;;
+		# noexec: 共享盘上落地的文件一律不可执行（配合 ksmbd 的 0644/0755 掩码）
+		f2fs) echo "noatime,background_gc=on,noexec" ;;
+		*)    echo "noatime,noexec" ;;
 	esac
 }
 
@@ -252,6 +253,26 @@ ensure_mount() {
 }
 
 # ------------------------------------------------------------------------------
+# 第四点五部分: 收紧共享盘根目录权限（幂等）
+#
+# 为什么需要: mkfs.f2fs 建出来的根目录不保证是 0755，而 ksmbd 这套共享是
+#   guest_ok + force_root 的匿名可写模式，根目录若是 0777 等于对所有人生效。
+#   这里只 chmod 挂载点本身，不递归改动盘内已有文件。
+# ------------------------------------------------------------------------------
+ensure_share_perms() {
+	if [ -d "$MOUNT_POINT" ]; then
+		current_mode=$(stat -c '%a' "$MOUNT_POINT" 2>/dev/null)
+		if [ "$current_mode" != "755" ]; then
+			chmod 0755 "$MOUNT_POINT" 2>/dev/null &&
+				log_info "Set $MOUNT_POINT mode 0777 -> 0755."
+		else
+			log_info "$MOUNT_POINT mode already 0755."
+		fi
+	fi
+	return 0
+}
+
+# ------------------------------------------------------------------------------
 # 第五部分: 修复OpenWrt源码squashfs-sysupgrade固件 loop0 discard I/O error
 # ------------------------------------------------------------------------------
 fix_loop_discard() {
@@ -318,6 +339,7 @@ fi
 if [ -b "$TARGET_PART" ]; then
 	ensure_fstab
 	ensure_mount
+	ensure_share_perms
 fi
 
 # 第五部分: 修复 overlay (loop0) 的 discard 报错
