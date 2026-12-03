@@ -10,7 +10,7 @@ config share
 	option path '/mnt/mmcblk0p3'
 	option read_only 'no'
 	option guest_ok 'yes'
-	option create_mask '0666'
-	option dir_mask '0777'
+	option create_mask '0644'
+	option dir_mask '0755'
 	option force_root '1'
 
