@@ -69,6 +69,19 @@ fibocom_hex_to_dec()
     printf "%d" "0x$value" 2>/dev/null || echo "$1"
 }
 
+# 智能解码 GTCCINFO/GTCAINFO 中的数值字段
+# 仅当带 0x 前缀或含 A-F 字母时才按十六进制转换；纯数字按十进制原样保留
+# （FM350-GL 的 TAC/EARFCN/PCI/CellID 均为十进制 ASCII，直接 hex 转换会把 2452 变成 9298）
+fibocom_num()
+{
+    local value=$(echo "$1" | tr -d '\r" ')
+    [ -z "$value" ] && return
+    case "$value" in
+        0x*|0X*|*[AaBbCcDdEeFf]*) fibocom_hex_to_dec "$value" ;;
+        *) echo "$value" ;;
+    esac
+}
+
 fibocom_normalize_nr_band()
 {
     local band=$(echo "$1" | tr -d '\r" ')
@@ -1927,7 +1940,7 @@ cell_info()
                     lte_cell_id=$(echo "$response" | awk -F',' '{print $6}')
                     lte_cell_id=$(fibocom_hex_to_dec "$lte_cell_id")
                     lte_earfcn=$(echo "$response" | awk -F',' '{print $7}')
-                    lte_earfcn=$(fibocom_hex_to_dec "$lte_earfcn")
+                    lte_earfcn=$(fibocom_num "$lte_earfcn")
                     lte_physical_cell_id=$(echo "$response" | awk -F',' '{print $8}')
                     lte_physical_cell_id=$(fibocom_hex_to_dec "$lte_physical_cell_id")
                     lte_band_num=$(echo "$response" | awk -F',' '{print $9}')
