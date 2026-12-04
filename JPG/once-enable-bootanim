@@ -243,7 +243,15 @@ ensure_mount() {
 	OPTS=$(mount_opts_for "$FS_TYPE_DET")
 
 	log_info "Mounting $TARGET_PART (${FS_TYPE_DET:-unknown}) to $MOUNT_POINT..."
-	if mount -o "$OPTS" "$TARGET_PART" "$MOUNT_POINT"; then
+	# 必须显式 -t：不带类型时内核会依次试 ext4→squashfs→f2fs，
+	# 每个非 f2fs 类型都会对 background_gc 报 Unknown parameter（刷屏 4 条）
+	MOUNT_RC=1
+	if [ -n "$FS_TYPE_DET" ]; then
+		mount -t "$FS_TYPE_DET" -o "$OPTS" "$TARGET_PART" "$MOUNT_POINT" && MOUNT_RC=0
+	else
+		mount -o "$OPTS" "$TARGET_PART" "$MOUNT_POINT" && MOUNT_RC=0
+	fi
+	if [ "$MOUNT_RC" -eq 0 ]; then
 		SIZE_H=$(df -h "$MOUNT_POINT" 2>/dev/null | tail -1 | awk '{print $2}')
 		log_info "Success! $MOUNT_POINT is ready (${FS_TYPE_DET:-unknown}). Size: ${SIZE_H:-unknown}"
 	else
