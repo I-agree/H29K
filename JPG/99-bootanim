@@ -33,7 +33,7 @@ start_service() {
 
 	# ★ 没找到就直接退出，绝不阻塞系统启动队列
 	if [ -z "$DRM_DEV" ]; then
-		logger -t bootanim "DRM device not ready, waiting for hotplug event."
+		logger -t bootanim "DRM device not ready, animation skipped."
 		return 0
 	fi
 
@@ -45,7 +45,6 @@ start_service() {
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
-	procd_add_action_trigger "add" "drm" PROCD_RELOAD=1
 }
 
 stop_service() {
