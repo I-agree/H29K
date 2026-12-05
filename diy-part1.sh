@@ -6,13 +6,13 @@
 set -euo pipefail  # 严格报错模式：任一非条件命令失败立即终止
 
 # === 1. 软件源配置 ===
-# 添加 QModem 软件源
-echo 'src-git qmodem https://github.com/FUjr/QModem.git;main' >> feeds.conf.default
+# 添加 QModem 软件源，上游原版对FM350-GL实在是BUG多到质量失控，复刻仓库自己维护。
+echo 'src-git qmodem https://github.com/I-agree/QModem.git;main' >> feeds.conf.default
 
-# === 2. 安装 argon 主题
+# === 2. 安装 argon 主题（默认注释，不使用）
 # git clone https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
 
-# === 3. 安装 glass 主题（原作者停更了）
+# === 3. 安装 glass 主题
 git clone https://github.com/I-agree/luci-theme-glass.git package/luci-theme-glass
 
 # ======================== 【统一下载与文件校验中心】 ========================
@@ -27,8 +27,6 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          gc9307 \
          files/usr/share/splash \
          files/etc/init.d \
-         files/usr/share/qmodem/led_scripts \
-         files/usr/share/qmodem/vendor \
          files/etc/config \
          files/usr/sbin \
          files/lib/firmware \
@@ -49,11 +47,6 @@ mkdir -p target/linux/rockchip/files/arch/arm64/boot/dts/rockchip \
          files/lib/preinit \
          package/mpd/extras \
          package/upmpdcli/extras \
-         files/usr/share/qmodem/cmds \
-         files/usr/share/qmodem/vendor \
-         files/www/luci-static/resources/qmodem \
-         files/www/luci-static/resources/view/qmodem \
-         qmodem-po \
          files/usr/share/fonts
 
 BASE_URL="https://raw.githubusercontent.com/I-agree/H29K/main"
@@ -114,8 +107,6 @@ download_and_check "${BASE_URL}/JPG/99-bootanim" "files/etc/init.d/99-bootanim"
 download_and_check "${BASE_URL}/JPG/drm_play_arm64" "files/usr/sbin/drm_play_arm64"
 download_and_check "${BASE_URL}/fonts/MiSans-Regular.ttf" "files/usr/share/fonts/MiSans-Regular.ttf"
 download_and_check "${BASE_URL}/JPG/once-enable-bootanim" "files/etc/uci-defaults/once-enable-bootanim"
-download_and_check "${BASE_URL}/qmodem/misectel_led.sh" "files/usr/share/qmodem/led_scripts/misectel_led.sh"
-download_and_check "${BASE_URL}/qmodem/qmodem_led" "files/etc/config/qmodem_led"
 download_and_check "${BASE_URL}/package/kernel/axs5106/Makefile" "package/kernel/axs5106/Makefile"
 download_and_check "${BASE_URL}/package/kernel/axs5106/src/Makefile" "package/kernel/axs5106/src/Makefile"
 download_and_check "${BASE_URL}/package/kernel/axs5106/src/chipone_axs5106.c" "package/kernel/axs5106/src/chipone_axs5106.c"
@@ -156,18 +147,6 @@ download_and_check "${BASE_URL}/JPG/MPD/etc/upmpdcli.conf" "files/etc/upmpdcli.c
 download_and_check "${BASE_URL}/JPG/MPD/etc/mpd.state" "files/etc/mpd.state"
 download_and_check "${BASE_URL}/package/mpd/extras/001-curl-http-seekable.patch" "package/mpd/extras/001-curl-http-seekable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
-
-# ==============================================================================
-# QModem FM350-GL 修复（这是修复BUG不是适配，如果上游QModem修复了，就必须删除）
-# ==============================================================================
-download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/modem_dial.sh" "files/usr/share/qmodem/modem_dial.sh"
-download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/cmds/modem_dial.sh" "files/usr/share/qmodem/cmds/modem_dial.sh"
-download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/cmds/generic.sh" "files/usr/share/qmodem/cmds/generic.sh"
-download_and_check "${BASE_URL}/qmodem/usr/share/qmodem/vendor/fibocom.sh" "files/usr/share/qmodem/vendor/fibocom.sh"
-download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/qmodem/sms.js" "files/www/luci-static/resources/qmodem/sms.js"
-download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/view/qmodem/sms.js" "files/www/luci-static/resources/view/qmodem/sms.js"
-download_and_check "${BASE_URL}/qmodem/www/luci-static/resources/view/qmodem/config_advanced.js" "files/www/luci-static/resources/view/qmodem/config_advanced.js"
-download_and_check "${BASE_URL}/qmodem/luci-app-qmodem-next.zh_Hans.po" "qmodem-po/luci-app-qmodem-next.zh_Hans.po"
 
 # ==============================================================================
 echo "🚀 [diy-part1.sh] 软件源与独立包与配置文件下载圆满完成！"
