@@ -149,8 +149,6 @@ curl -sSL https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/mast
 chmod +x files/etc/init.d/99-bootanim
 chmod +x files/usr/sbin/drm_play_arm64
 chmod +x files/etc/uci-defaults/once-enable-bootanim
-chmod 0755 files/usr/share/qmodem/led_scripts/misectel_led.sh
-chmod +x files/usr/share/qmodem/led_scripts/misectel_led.sh
 chmod 0755 package/luci-app-btmanager/root/usr/sbin/btmanager
 chmod 0755 package/luci-app-btmanager/root/etc/init.d/btmanager
 chmod 0755 package/luci-app-btmanager/root/etc/uci-defaults/99-btmanager
@@ -160,37 +158,5 @@ chmod 0755 files/etc/init.d/upmpdcli
 chmod 0755 files/etc/uci-defaults/99-h29k-dualrenderer
 chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
 # ==============================================================
-
-# ==============================================================================
-# QModem FM350-GL 修复，等上游QModem修复以后，必须删除！
-# ==============================================================================
-chmod 0755 files/usr/share/qmodem/modem_dial.sh
-chmod 0755 files/usr/share/qmodem/cmds/modem_dial.sh
-chmod 0755 files/usr/share/qmodem/cmds/generic.sh
-chmod 0755 files/usr/share/qmodem/vendor/fibocom.sh
-chmod 0644 files/www/luci-static/resources/qmodem/sms.js
-chmod 0644 files/www/luci-static/resources/view/qmodem/sms.js
-chmod 0644 files/www/luci-static/resources/view/qmodem/config_advanced.js
-
-# --- 中文翻译：把 po 放进 luci-app-qmodem-next 源码，交给 luci.mk 编译 ---
-PO_SRC=qmodem-po/luci-app-qmodem-next.zh_Hans.po
-if [ ! -s "$PO_SRC" ]; then
-    echo "❌ 缺少 $PO_SRC（diy-part1 的下载可能失败了）"
-    exit 1
-fi
-
-PO_DIR=$(find feeds package -type d -path '*luci-app-qmodem-next/po/zh_Hans' 2>/dev/null | head -1)
-if [ -z "$PO_DIR" ]; then
-    echo "❌ 找不到 luci-app-qmodem-next/po/zh_Hans（feeds 没装好？）"
-    exit 1
-fi
-
-cp -f "$PO_SRC" "$PO_DIR/luci-app-qmodem-next.po"
-grep -q '扫描日志级别' "$PO_DIR/luci-app-qmodem-next.po" || {
-    echo "❌ po 落地失败：$PO_DIR/luci-app-qmodem-next.po 里没有中文词条"
-    exit 1
-}
-echo "✅ 中文 po 已注入 $PO_DIR"
-# ==============================================================================
 
 echo "🚀 H29K专用代码已经准备就绪，即将开始正式编译！"
