@@ -431,7 +431,7 @@ jobs:
           #define VIDEO_H       172
           #define BPP           32
           #define FPS           25
-          #define DURATION      36
+          #define DURATION      48      /* 开机动画播放时间 48 秒 */
           #define SCREEN_W      320
           #define SCREEN_H      172
           #define FONT_PATH     "/usr/share/fonts/MiSans-Regular.ttf"
