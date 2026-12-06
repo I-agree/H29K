@@ -1095,7 +1095,7 @@ jobs:
 
           /* 启动时初始化背光：先探测节点，再应用配置或默认值。
            * 必须在第一次 drmModeSetCrtc 之前调用——否则开机动画会以 DTS 默认的
-           * default-brightness-level=200 亮度播放 36 秒。 */
+           * default-brightness-level=200 亮度播放 48 秒。 */
           static void bl_init_startup(void) {
               int saved;
               if (!bl_find()) {
