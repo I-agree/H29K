@@ -2,14 +2,24 @@
 # H29K: 覆写 OpenWrt 官方 upmpdcli init
 #
 # 与官方版的差别：
-#   1) START 从 95 改到 99 —— 必须排在 mpd(98) 之后，否则 upmpdcli 起来时
-#      MPD 的 6600 端口还没监听（upmpdcli 不会自己重连，会直接退不掉）。
-#   2) 加 procd_set_param respawn，异常退出能自动拉回。
+#   1) START 从 95 改到 99 —— 必须排在 mpd(98) 之后。
+#   2) 启动前先等 MPD 的 6600 端口可连，避免 upmpdcli 一起来就撞
+#      "MPDCli::openconn: mpd_connection_new failed: Connection refused"。
+#      更正：upmpdcli 1.9.17 内部其实是无限重试（src/main.cxx:723 的 for(;;)，
+#      失败后 sleep 2s 起步、指数退避到 120s 封顶），不会因为连不上就退出，
+#      所以那条 err 本身无害；这里提前等只是让投音设备更快可见、日志更干净。
+#      早期注释写的“upmpdcli 不会自己重连，会直接退不掉”是误解，已改正。
+#   3) 加 procd_set_param respawn，异常退出能自动拉回。
+#   4) 支持 logfilename / loglevel：日志默认落文件，不再把 INFO 级信息
+#      塞进 syslog 的 daemon.err；留空 logfilename 即恢复写 stderr。
 
 START=99
 USE_PROCD=1
 
 UPMPD_BIN=/usr/bin/upmpdcli
+# MPD 就绪探测的最大次数（每次间隔 1 秒，实际耗时约 MPD_WAIT_MAX-1 秒）。
+# 本机正常 1~3 次内就连上；等不到也照常启动，交给 upmpdcli 内部重试兜底。
+MPD_WAIT_MAX=10
 
 append_arg() {
 	local cfg="$1"
@@ -24,8 +34,56 @@ append_arg() {
 	fi
 }
 
+# 取第一个 upmpdcli section 的 mpd_host / mpd_port，只取一次
+_pick_mpd_target() {
+	[ "$_mpd_picked" = 1 ] && return 0
+	config_get _mpd_host "$1" mpd_host
+	config_get _mpd_port "$1" mpd_port
+	[ -n "$_mpd_host" ] || _mpd_host=127.0.0.1
+	[ -n "$_mpd_port" ] || _mpd_port=6600
+	_mpd_picked=1
+}
+
+# 探测 MPD 文本协议：连上后会先回一行 "OK MPD <版本>"
+_mpd_probe() {
+	local host="$1" port="$2"
+
+	if command -v timeout >/dev/null 2>&1; then
+		( printf 'status\nclose\n' | timeout 3 nc "$host" "$port" 2>/dev/null | grep -q '^OK' )
+	else
+		( printf 'status\nclose\n' | nc "$host" "$port" 2>/dev/null | grep -q '^OK' )
+	fi
+}
+
+# 等 MPD 就绪；busybox sleep 只认整数秒，不能写小数
+wait_for_mpd() {
+	local host="$1" port="$2" i=0
+
+	[ -n "$host" ] && [ -n "$port" ] || return 0
+	command -v nc >/dev/null 2>&1 || return 0
+
+	while [ "$i" -lt "$MPD_WAIT_MAX" ]; do
+		_mpd_probe "$host" "$port" && return 0
+		i=$((i + 1))
+		[ "$i" -lt "$MPD_WAIT_MAX" ] && sleep 1
+	done
+
+	logger -t upmpdcli "MPD $host:$port not reachable after ${MPD_WAIT_MAX}s, starting anyway (upmpdcli will retry)" 2>/dev/null
+	return 0
+}
+
 start_instance() {
 	local cfg="$1"
+	local logfile
+
+	# 日志落文件：procd 会把进程写到 stderr 的每一行都记成 daemon.err，而
+	# upmpdcli 默认把 INFO(:3:) 和 ERR(:2:) 全部写 stderr（见 libupnpp
+	# log.h 的 LOGGER_DOLOG 前缀），开机十几条正常启动信息就顶着 err 级别，
+	# 排查时极易误判。写文件后 syslog 只留真正的异常，日志用下面的命令看：
+	#   tail -n 30 /var/log/upmpdcli.log
+	# logfilename 留空即恢复旧行为（全部进 syslog）。
+	config_get logfile "$cfg" logfilename ""
+	[ -n "$logfile" ] && mkdir -p "${logfile%/*}" 2>/dev/null
 
 	procd_open_instance
 	procd_set_param command "${UPMPD_BIN}"
@@ -36,6 +94,8 @@ start_instance() {
 	append_arg "$cfg" config "-c"
 	append_arg "$cfg" friendly_name "-f"
 	append_arg "$cfg" openhome "-O"
+	append_arg "$cfg" logfilename "-d"
+	append_arg "$cfg" loglevel "-l"
 	procd_set_param respawn 3600 5 0
 	procd_set_param stderr 1
 	procd_close_instance
@@ -46,6 +106,11 @@ service_triggers() {
 }
 
 start_service() {
+	local _mpd_host= _mpd_port= _mpd_picked=0
+
 	config_load upmpdcli
+	config_foreach _pick_mpd_target upmpdcli
+	wait_for_mpd "$_mpd_host" "$_mpd_port"
+
 	config_foreach start_instance upmpdcli
 }

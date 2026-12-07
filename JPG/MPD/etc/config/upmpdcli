@@ -17,3 +17,14 @@ config upmpdcli 'lan'
 	# Windows 归到“其他设备”）和「H29K 投音-UPnP/AV」（标准媒体设备）。
 	# QQ Music 等客户端走 UPnP/AV，OpenHome 那条是冗余的。
 	option openhome '0'
+
+	# 日志落文件，不写 stderr。
+	# procd 会把进程写到 stderr 的每一行统一记成 daemon.err；upmpdcli 默认
+	# INFO(:3:) 和 ERR(:2:) 全走 stderr，开机那十几条正常启动信息就成了
+	# “daemon.err”，排查时容易误判。落文件后 syslog 只保留真正的异常。
+	#   tail -n 30 /var/log/upmpdcli.log
+	# 留空即恢复旧行为（日志全部进 syslog）。
+	option logfilename '/var/log/upmpdcli.log'
+
+	# 日志级别 0-6，默认 3(INFO)。改成 2 只记错误，文件更干净。
+	option loglevel '3'

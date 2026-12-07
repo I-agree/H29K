@@ -1,0 +1,20 @@
+diff --git a/src/main.c b/src/main.c
+--- a/src/main.c
++++ b/src/main.c
+@@ -330,9 +330,13 @@
+ 	}
+ 
+-	// Write both to the log (which might be disabled) and console.
++	// Log to the file when it is enabled. Only fall back to stderr when no
++	// logfile is configured: procd records every stderr line as daemon.err,
++	// so an unconditional fprintf here mislabels a plain startup notice.
+ 	Log_info("main", "Ready for rendering ('%s'; uuid=%s).",
+ 		 friendly_name, uuid);
+-	fprintf(stderr, "Ready for rendering ('%s'; uuid=%s).\n",
+-		friendly_name, uuid);
++	if (!Log_info_enabled()) {
++		fprintf(stderr, "Ready for rendering ('%s'; uuid=%s).\n",
++			friendly_name, uuid);
++	}
+ 
+ 	output_loop();

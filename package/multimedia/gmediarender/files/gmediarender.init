@@ -139,7 +139,14 @@ start_instance() {
 	[ -n "$buffer_duration" ] && [ "$buffer_duration" != "0" ] && \
 		set -- "$@" --gstout-buffer-duration "$buffer_duration"
 	[ -n "$mime_filter" ] && set -- "$@" --mime-filter "$mime_filter"
-	[ -n "$logfile" ] && set -- "$@" --logfile "$logfile"
+	# 日志文件先确保目录存在：/var/log 在 tmpfs 上，个别固件裁剪后可能没建。
+	if [ -n "$logfile" ]; then
+		mkdir -p "${logfile%/*}" 2>/dev/null
+		# 启动即清空：gmediarender 用 O_APPEND 打开日志，/var 又是 tmpfs（内存），
+		# 不清空的话长期运行会一直涨。崩溃后 procd 自动拉回时不走 init，历史仍保留。
+		: > "$logfile" 2>/dev/null
+		set -- "$@" --logfile "$logfile"
+	fi
 	# extra_args 允许追加原生参数，按空格切分（值里不要带引号）
 	[ -n "$extra_args" ] && set -- "$@" $extra_args
 
