@@ -10,3 +10,4 @@
 091-tcp-ack-hardening.patch
 092-tcp-ack-observability.patch
 093-fix-rtap-hdr-fortify.patch
+094-aic8800-cfg80211-key-type.patch
