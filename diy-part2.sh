@@ -159,11 +159,4 @@ chmod 0755 files/etc/uci-defaults/99-h29k-dualrenderer
 chmod 0755 files/lib/preinit/31_h29k_failsafe_guard
 # ==============================================================
 
-# =================================================================================
-# 5. 🎯 临时补丁（修复上游ttyd的BUG，等上游修复后必须删除）
-# =================================================================================
-mkdir -p feeds/packages/utils/ttyd/patches
-cp "$GITHUB_WORKSPACE/ttyd-fix/001-ttyd-lws5-uv-run.patch" feeds/packages/utils/ttyd/patches/
-grep -q "uv_run(server->loop, UV_RUN_DEFAULT)" feeds/packages/utils/ttyd/patches/001-ttyd-lws5-uv-run.patch || exit 1
-
 echo "🚀 H29K专用代码已经准备就绪，即将开始正式编译！"
