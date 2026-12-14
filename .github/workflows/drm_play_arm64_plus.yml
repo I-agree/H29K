@@ -431,7 +431,7 @@ jobs:
           #define VIDEO_H       172
           #define BPP           32
           #define FPS           25
-          #define DURATION      48      /* 开机动画播放时间 48 秒 */
+          #define DURATION      42      /* 开机动画播放时间 42 秒 */
           #define SCREEN_W      320
           #define SCREEN_H      172
           #define FONT_PATH     "/usr/share/fonts/MiSans-Regular.ttf"
@@ -1095,7 +1095,7 @@ jobs:
 
           /* 启动时初始化背光：先探测节点，再应用配置或默认值。
            * 必须在第一次 drmModeSetCrtc 之前调用——否则开机动画会以 DTS 默认的
-           * default-brightness-level=200 亮度播放 48 秒。 */
+           * default-brightness-level=200 亮度播放 42 秒。 */
           static void bl_init_startup(void) {
               int saved;
               if (!bl_find()) {
