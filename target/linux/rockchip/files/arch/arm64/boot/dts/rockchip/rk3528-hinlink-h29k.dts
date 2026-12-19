@@ -71,7 +71,7 @@
 
 	emmc_pwrseq: emmc-pwrseq {
 		compatible = "mmc-pwrseq-simple";
-		post-power-on-delay-ms = <150>;
+		post-power-on-delay-ms = <500>;
 	};
 
 	rng: rng@ffc50000 {
