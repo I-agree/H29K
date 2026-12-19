@@ -448,6 +448,11 @@
 	status = "okay";
 };
 
+emmc_pwrseq: emmc-pwrseq {
+	compatible = "mmc-pwrseq-simple";
+	post-power-on-delay-ms = <150>;
+};
+
 &sdhci {
 	bus-width = <8>;
 	cap-mmc-highspeed;
@@ -455,6 +460,7 @@
 	no-mmc-hs400;
 	max-frequency = <150000000>;
 	non-removable;
+	mmc-pwrseq = <&emmc_pwrseq>;
 	vmmc-supply = <&vcc_3v3>;
 	vqmmc-supply = <&vcc_1v8>;
 	status = "okay";
