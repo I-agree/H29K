@@ -69,6 +69,11 @@
 		reset-gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
 	};
 
+	emmc_pwrseq: emmc-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		post-power-on-delay-ms = <150>;
+	};
+
 	rng: rng@ffc50000 {
 		compatible = "rockchip,rk3576-rng";
 		reg = <0x0 0xffc50000 0x0 0x200>;
@@ -446,11 +451,6 @@
 &saradc {
 	vref-supply = <&vcc_1v8>;
 	status = "okay";
-};
-
-emmc_pwrseq: emmc-pwrseq {
-	compatible = "mmc-pwrseq-simple";
-	post-power-on-delay-ms = <150>;
 };
 
 &sdhci {
