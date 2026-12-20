@@ -149,6 +149,7 @@ download_and_check "${BASE_URL}/JPG/MPD/etc/upmpdcli.conf" "files/etc/upmpdcli.c
 download_and_check "${BASE_URL}/JPG/MPD/etc/mpd.state" "files/etc/mpd.state"
 download_and_check "${BASE_URL}/package/mpd/extras/001-curl-http-seekable.patch" "package/mpd/extras/001-curl-http-seekable.patch"
 download_and_check "${BASE_URL}/package/upmpdcli/extras/003-seek-refresh-status.patch" "package/upmpdcli/extras/003-seek-refresh-status.patch"
+download_and_check "${BASE_URL}/target/linux/rockchip/patches-6.18/720-mmc-verbose-error-logging.patch" "target/linux/rockchip/patches-6.18/720-mmc-verbose-error-logging.patch"
 
 # ==============================================================================
 echo "🚀 [diy-part1.sh] 软件源与独立包与配置文件下载圆满完成！"
