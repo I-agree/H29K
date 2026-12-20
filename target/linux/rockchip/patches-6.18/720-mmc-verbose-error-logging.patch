@@ -1,0 +1,48 @@
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -415,13 +415,17 @@
+ 
+ 		mmc_retune_recheck(host);
+ 
+-		pr_debug("%s: req failed (CMD%u): %d, retrying...\n",
+-			 mmc_hostname(host), cmd->opcode, cmd->error);
++		pr_err("%s: req failed (CMD%u): %d, retrying...\n",
++		       mmc_hostname(host), cmd->opcode, cmd->error);
+ 		cmd->retries--;
+ 		cmd->error = 0;
+ 		__mmc_start_request(host, mrq);
+ 	}
+ 
++	if (cmd->error)
++		pr_err("%s: req failed (CMD%u): %d\n",
++		       mmc_hostname(host), cmd->opcode, cmd->error);
++
+ 	mmc_retune_release(host);
+ }
+ EXPORT_SYMBOL(mmc_wait_for_req_done);
+--- a/drivers/mmc/host/sdhci.c
++++ b/drivers/mmc/host/sdhci.c
+@@ -3337,6 +3337,10 @@
+ 			if (!mmc_op_tuning(host->cmd->opcode))
+ 				sdhci_err_stats_inc(host, CMD_CRC);
+ 		}
++		pr_err("%s: CMD%u error intmask=0x%08x err=%d\n",
++		       mmc_hostname(host->mmc), host->cmd->opcode,
++		       intmask, host->cmd->error);
++		sdhci_dumpregs(host);
+ 		/* Treat data command CRC error the same as data CRC error */
+ 		if (host->cmd->data &&
+ 		    (intmask & (SDHCI_INT_CRC | SDHCI_INT_TIMEOUT)) ==
+@@ -3497,6 +3501,12 @@
+ 	}
+ 
+ 	if (host->data->error)
++		pr_err("%s: data CMD%u error intmask=0x%08x err=%d\n",
++		       mmc_hostname(host->mmc),
++		       SDHCI_GET_CMD(sdhci_readw(host, SDHCI_COMMAND)),
++		       intmask, host->data->error);
++
++	if (host->data->error)
+ 		sdhci_finish_data(host);
+ 	else {
+ 		if (intmask & (SDHCI_INT_DATA_AVAIL | SDHCI_INT_SPACE_AVAIL))
