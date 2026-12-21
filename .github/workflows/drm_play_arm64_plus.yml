@@ -431,7 +431,10 @@ jobs:
           #define VIDEO_H       172
           #define BPP           32
           #define FPS           25
-          #define DURATION      42      /* 开机动画播放时间 42 秒 */
+          #define DURATION      42      /* 开机动画播放时间（秒），只改这个数即可调整时长 */
+          #define ANIM_FETCH_INTERVAL 10 /* 动画期间每隔多少秒尝试一次网络抓取 */
+          #define ANIM_TAIL_MAX 8        /* 到点时仍有下载在跑，动画最多再续多少秒 */
+          #define FIRST_WAIT_MS 1500    /* 首帧前等待在途抓取的上限（毫秒） */
           #define SCREEN_W      320
           #define SCREEN_H      172
           #define FONT_PATH     "/usr/share/fonts/MiSans-Regular.ttf"
@@ -1240,12 +1243,22 @@ jobs:
               closedir(d);
           }
 
+          /* ubus 调用加超时前缀：qmodem 冷启动/拨号期间 handler 可能长时间不返回，
+           * 用 busybox timeout 兜住，避免采集把主线程卡住；系统无 timeout 时退化为原行为。 */
+          static const char *cmd_timeout_prefix(void) {
+              static int has = -1;
+              if (has < 0)
+                  has = (system("command -v timeout >/dev/null 2>&1") == 0) ? 1 : 0;
+              return has ? "timeout 2 " : "";
+          }
+
           static void probe_ubus_obj(FILE *dbg) {
               static const char *objs[] = {"qmodem", "modem", "modem_scand", "qmodem_scand", NULL};
               if (g_ubus_obj[0]) return;
               for (int i = 0; objs[i]; i++) {
-                  char cmd[128];
-                  snprintf(cmd, sizeof(cmd), "ubus -v list %s 2>/dev/null", objs[i]);
+                  char cmd[160];
+                  snprintf(cmd, sizeof(cmd), "%subus -v list %s 2>/dev/null",
+                           cmd_timeout_prefix(), objs[i]);
                   char *out = popen_read(cmd);
                   if (out && out[0]) {
                       strncpy(g_ubus_obj, objs[i], sizeof(g_ubus_obj) - 1);
@@ -1258,13 +1271,14 @@ jobs:
           }
 
           static char *ubus_call_raw(const char *obj, const char *method, const char *sec) {
-              char cmd[320];
+              char cmd[384];
               if (sec && sec[0])
                   snprintf(cmd, sizeof(cmd),
-                           "ubus call %s %s '{\"config_section\":\"%s\"}' 2>/dev/null",
-                           obj, method, sec);
+                           "%subus call %s %s '{\"config_section\":\"%s\"}' 2>/dev/null",
+                           cmd_timeout_prefix(), obj, method, sec);
               else
-                  snprintf(cmd, sizeof(cmd), "ubus call %s %s 2>/dev/null", obj, method);
+                  snprintf(cmd, sizeof(cmd), "%subus call %s %s 2>/dev/null",
+                           cmd_timeout_prefix(), obj, method);
               char *out = popen_read(cmd);
               if (out && (!out[0] || !strchr(out, '{'))) { free(out); out = NULL; }
               return out;
@@ -1730,11 +1744,10 @@ jobs:
                   char cmd[1024];
                   int rc;
                   snprintf(cmd, sizeof(cmd),
-                           "wget -qO /tmp/.ht.new --timeout=%d '%s' 2>/dev/null && mv -f /tmp/.ht.new %s",
-                           HTTP_TIMEOUT, HITOKOTO_URL, HITOKOTO_CACHE);
-                  rc = system(cmd);
-                  snprintf(cmd, sizeof(cmd),
-                           "wget -qO /tmp/.bg.new --timeout=%d '%s' 2>/dev/null && mv -f /tmp/.bg.new %s",
+                           "(wget -qO /tmp/.ht.new --timeout=%d '%s' 2>/dev/null && mv -f /tmp/.ht.new %s) & "
+                           "(wget -qO /tmp/.bg.new --timeout=%d '%s' 2>/dev/null && mv -f /tmp/.bg.new %s) & "
+                           "wait",
+                           HTTP_TIMEOUT, HITOKOTO_URL, HITOKOTO_CACHE,
                            HTTP_TIMEOUT, PICSUM_URL, BG_CACHE);
                   rc = system(cmd);
                   (void)rc;
@@ -2496,6 +2509,7 @@ jobs:
               int screen_off_state = 0;
               time_t no_client_since = 0, last_client_check = 0;
               long last_activity_ms, last_drag_draw_ms = 0;
+              long anim_fetch_try = -ANIM_FETCH_INTERVAL;
 
               signal(SIGPIPE, SIG_IGN);
               signal(SIGTERM, sig_handler);
@@ -2533,7 +2547,7 @@ jobs:
               /* ---------- 开机动画 ---------- */
               frame_size = VIDEO_W * VIDEO_H * (BPP / 8);
               total_frames = (long)(apple_raw_len / frame_size);
-              total_duration_frames = FPS * DURATION;
+              total_duration_frames = FPS * (DURATION + ANIM_TAIL_MAX);
               if (total_frames <= 0) total_frames = 1;
 
               copy_centered(map[0], dumb[0].pitch, apple_raw, VIDEO_W, VIDEO_H);
@@ -2545,7 +2559,24 @@ jobs:
               start_time = time(NULL);
               while (frame_count < total_duration_frames && g_running) {
                   long fi;
-                  if (difftime(time(NULL), start_time) >= DURATION) break;
+                  long elapsed = (long)difftime(time(NULL), start_time);
+                  if (elapsed >= DURATION) {
+                      /* ★ 到点时仍有抓取在跑（通常是链路刚起来、首图正在下载）：
+                       * 动画是循环视频，多转几秒看不出来，远好过定格在最后一帧。
+                       * 最多续 ANIM_TAIL_MAX 秒，帧率与循环位置照旧连续。 */
+                      if (g_fetch_pid > 0 && elapsed < DURATION + ANIM_TAIL_MAX) {
+                          fetcher_poll();
+                      } else {
+                          break;
+                      }
+                  }
+                  /* ★ 让开机动画的 DURATION 秒同时充当下载窗口：动画期间就发起抓取，
+                   * 网络尚未就绪时失败，每隔 ANIM_FETCH_INTERVAL 秒自动重试。 */
+                  if (g_fetch_pid == 0 && access(BG_CACHE, R_OK) != 0 &&
+                      elapsed - anim_fetch_try >= ANIM_FETCH_INTERVAL) {
+                      anim_fetch_try = elapsed;
+                      fetcher_start();
+                  }
                   fi = frame_count % total_frames;
                   copy_centered(map[cur], dumb[cur].pitch,
                                 apple_raw + fi * frame_size, VIDEO_W, VIDEO_H);
@@ -2558,38 +2589,44 @@ jobs:
 
               daemonize();
 
-              /* ★ 开机动画已结束，此时 5G 模块已完全就绪。
-               * 在主线程同步采集 modem 信息，直接填充父进程的 g_fields，
-               * 这样首次滑到第 2 页时数据已经存在，不会出现空白。
-               * 因为是在 daemonize 之后、首帧渲染之前执行，
-               * 屏幕此时还停留在开机动画最后一帧，用户看不到延迟。 */
-              logmsg("prefetch: 开机动画结束，开始同步采集 modem 信息...");
-              collect_modem_info();
-              g_modem_ready = 1;
-              logmsg("prefetch: modem 信息采集完成，已填充 %d/%d 个字段",
-                     fields_filled_count(), FIELD_COUNT);
-
               /* ---------- 信息屏主循环 ---------- */
               touch_fd = open_touch();
               cur_page = PAGE_HITOKOTO;
               g_disp_percent = uil_level_to_ui(g_bl_level, BL_MIN_LEVEL, g_bl_max);
 
-              /* 启动网络抓取（一言 + 背景图） */
-              fetcher_start();
-
-              /* ★ 等待网络抓取完成后再渲染首帧，确保第 1 页直接显示真实一言和背景，
-               * 而不是先显示兜底文字再闪烁切换。HTTP_TIMEOUT=8 秒，最多等 8 秒。
-               * 如果网络不通（如无 SIM），8 秒后 wget 超时退出，fetcher_poll 返回 1，
-               * 首帧才会使用兜底文字，这是合理的降级行为。 */
-              logmsg("startup: 等待网络抓取完成...");
-              while (g_running && !fetcher_poll()) {
-                  sleep_ms(100);
+              /* ★ 链路通常在开机 35~40 秒才 up，动画刚结束时再补发一次抓取，
+               * 让下面的收尾等待有机会拿到真正的图文。 */
+              if (g_fetch_pid == 0 && access(BG_CACHE, R_OK) != 0) {
+                  g_last_fetch_try = time(NULL);
+                  fetcher_start();
               }
-              logmsg("startup: 网络抓取完成，渲染首帧");
+
+              /* ★ 抓取已在动画期间发起，这里只做有时限的收尾等待：
+               * 若仍在途就再等 FIRST_WAIT_MS；超时立刻用缓存/兜底文案出首帧，
+               * 抓取完成后主循环里的 fetcher_poll 会自动重绘第 1 页。 */
+              logmsg("startup: 动画结束，等待在途抓取（上限 %d ms）...", FIRST_WAIT_MS);
+              {
+                  int waited = 0;
+                  while (g_fetch_pid > 0 && waited < FIRST_WAIT_MS) {
+                      if (fetcher_poll()) break;
+                      sleep_ms(50);
+                      waited += 50;
+                  }
+              }
+              logmsg("startup: 渲染首帧（抓取%s）",
+                     (g_fetch_pid > 0) ? "仍在进行" : "已结束");
 
               draw_page(&d, cur_page);
               last_refresh = time(NULL);
               last_activity_ms = now_ms();
+
+              /* ★ 首帧已上屏再采集 modem 信息：此时屏幕显示的是第 1 页，
+               * 采集耗时不再表现为定格在动画最后一帧；首次滑到第 2 页时数据已就绪。 */
+              logmsg("prefetch: 首帧已出，开始采集 modem 信息...");
+              collect_modem_info();
+              g_modem_ready = 1;
+              logmsg("prefetch: modem 信息采集完成，已填充 %d/%d 个字段",
+                     fields_filled_count(), FIELD_COUNT);
 
               while (g_running) {
                   input_ev_t ev;
@@ -2744,7 +2781,8 @@ jobs:
                       /* ---- 背景图缺失时重试抓取 ---- */
                       if (cur_page == PAGE_HITOKOTO && g_fetch_pid == 0 &&
                           !screen_off_state && access(BG_CACHE, R_OK) != 0 &&
-                          tnow - g_last_fetch_try >= 30) {
+                          tnow - g_last_fetch_try >=
+                          ((now < 300000L) ? 10 : 30)) {  /* 启动 5 分钟内 10 秒重试，稳定后 30 秒 */
                           g_last_fetch_try = tnow;
                           fetcher_start();
                       }
@@ -2937,6 +2975,21 @@ jobs:
             10 秒未成功则用 reboot(RB_AUTOBOOT) 内核兜底。
 
           --------------------------------------------
+          启动时序（可调）
+          --------------------------------------------
+            开机动画      DURATION 秒（默认 42），源码里只改这一个数即可调整时长
+            网络抓取      动画播放期间就发起，每隔 ANIM_FETCH_INTERVAL 秒（默认 10）
+                          重试一次，42 秒动画同时充当下载窗口；实测 4G 链路在开机
+                          37 秒左右才 up，所以 40 秒那次与动画收尾那次才是首批成功的
+            动画尾巴      DURATION 到点时若仍有下载在跑，动画最多再续 ANIM_TAIL_MAX 秒
+                          （默认 8）；动画是循环视频，多转几秒看不出来，不会定格
+            首帧         动画结束后补发一次抓取，最多再等 FIRST_WAIT_MS（默认 1500ms）；
+                          抓取未完成则先用缓存/兜底文案上屏，完成后自动重绘，
+                          启动 5 分钟内每 10 秒重试，因此动画最后一帧不会长时间定格
+            模块信息     首帧上屏之后再采集，首次滑到第 2 页时数据已就绪
+            ubus 超时    采集用的 ubus 调用带 timeout 2 前缀，qmodem 忙时最多卡 2 秒
+
+          --------------------------------------------
           安装
           --------------------------------------------
             scp drm_play_arm64 root@192.168.1.1:/usr/sbin/
@@ -2983,3 +3036,4 @@ jobs:
             99-bootanim
             drm_ui_logic.h
             INSTALL.txt
+#（注：内容由AI生成）
