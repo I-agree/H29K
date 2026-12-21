@@ -11,6 +11,8 @@ config smartdns
 	option resolve_local_hostnames '1'
 	option force_https_soa '1'
 	option port '6053'
+	option prefetch_domain '1'
+	option cache_size '8192'
 
 config domain-rule
 
