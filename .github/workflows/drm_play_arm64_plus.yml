@@ -432,9 +432,9 @@ jobs:
           #define BPP           32
           #define FPS           25
           #define DURATION      49      /* 开机动画播放时间（秒），只改这个数即可调整时长 */
-          #define ANIM_FETCH_INTERVAL 10 /* 动画期间每隔多少秒尝试一次网络抓取 */
+          #define ANIM_FETCH_START 40    /* 第几秒才开始抓（此前的 eth1 都还没枚举出来） */
+          #define ANIM_FETCH_GAP_MS 300  /* 两次抓取之间的最小间隔，防止秒级 fork 风暴 */
           #define ANIM_TAIL_MAX 20       /* 图未就绪时动画最多再续多少秒（0=不续尾） */
-          #define ANIM_TAIL_RETRY 2      /* 续尾期间每隔多少秒重新抓一次 */
           #define FIRST_WAIT_MS 1500    /* 首帧前等待在途抓取的上限（毫秒） */
           #define SCREEN_W      320
           #define SCREEN_H      172
@@ -2510,7 +2510,7 @@ jobs:
               int screen_off_state = 0;
               time_t no_client_since = 0, last_client_check = 0;
               long last_activity_ms, last_drag_draw_ms = 0;
-              long anim_fetch_try = -ANIM_FETCH_INTERVAL;
+              long anim_fetch_ms = 0;
               int tail_announced = 0;
 
               signal(SIGPIPE, SIG_IGN);
@@ -2567,29 +2567,28 @@ jobs:
                       /* ★ 续尾：到点时图还没抓到，就不急着切到信息屏。动画是循环视频，
                        * 继续播与定格在最后一帧的观感完全不同；这里是唯一能让"动画结束"
                        * 与"图已就绪"重合的地方，切过去就是图片页，不会闪一下兜底黑底页。
-                       * 续尾期间用 ANIM_TAIL_RETRY 秒的短节奏反复抓，抓满 ANIM_TAIL_MAX
-                       * 秒还没有图（无卡/无信号/链路迟迟不来）才退回兜底页。 */
+                       * 续满 ANIM_TAIL_MAX 秒还没有图才退回兜底页。 */
                       if (elapsed >= DURATION + ANIM_TAIL_MAX) break;
                       if (!tail_announced) {
                           tail_announced = 1;
                           logmsg("startup: 动画到点，图未就绪，进入续尾（上限 %d 秒）",
                                  ANIM_TAIL_MAX);
                       }
+                      if (access(BG_CACHE, R_OK) == 0) break;
+                  }
+                  /* ★ eth1（RNDIS）要到开机 20~33 秒才枚举出来，更早抓必定空跑，
+                   * 所以 ANIM_FETCH_START 秒之前一个请求都不发。到点后改成"上一批
+                   * 结束就立刻发下一批"，不留固定节拍：链路一中就抓到，动画随即结束。
+                   * 只在两次启动之间设 ANIM_FETCH_GAP_MS 的下限，避免瞬间失败时
+                   * 每帧 fork 一次。 */
+                  if (elapsed >= ANIM_FETCH_START && access(BG_CACHE, R_OK) != 0) {
+                      long now_fetch_ms = now_ms();
                       if (g_fetch_pid > 0) {
                           fetcher_poll();
-                      } else if (access(BG_CACHE, R_OK) == 0) {
-                          break;
-                      } else if (elapsed - anim_fetch_try >= ANIM_TAIL_RETRY) {
-                          anim_fetch_try = elapsed;
+                      } else if (now_fetch_ms - anim_fetch_ms >= ANIM_FETCH_GAP_MS) {
+                          anim_fetch_ms = now_fetch_ms;
                           fetcher_start();
                       }
-                  }
-                  /* ★ 让开机动画的 DURATION 秒同时充当下载窗口：动画期间就发起抓取，
-                   * 网络尚未就绪时失败，每隔 ANIM_FETCH_INTERVAL 秒自动重试。 */
-                  if (g_fetch_pid == 0 && access(BG_CACHE, R_OK) != 0 &&
-                      elapsed - anim_fetch_try >= ANIM_FETCH_INTERVAL) {
-                      anim_fetch_try = elapsed;
-                      fetcher_start();
                   }
                   fi = frame_count % total_frames;
                   copy_centered(map[cur], dumb[cur].pitch,
@@ -2991,13 +2990,14 @@ jobs:
           启动时序（可调）
           --------------------------------------------
             开机动画      DURATION 秒（默认 49），源码里只改这一个数即可调整时长
-            网络抓取      动画播放期间就发起，每隔 ANIM_FETCH_INTERVAL 秒（默认 10）
-                          重试一次，DURATION 秒动画同时充当下载窗口；实测 eth1（RNDIS）
-                          在开机 20~33 秒出现，4G 链路还要再等 12~34 秒才 up，
-                          即联网落在 45~67 秒，49 秒动画加续尾正好把它盖住
+            网络抓取      前 ANIM_FETCH_START 秒（默认 40）一个请求都不发——实测 eth1
+                          （RNDIS）要到开机 20~33 秒才枚举出来，更早抓必定空跑；
+                          从第 40 秒起改成连续抓：上一批下载一结束就立刻发下一批，
+                          只在两次启动间设 ANIM_FETCH_GAP_MS（默认 300ms）下限，
+                          抓到图或动画/续尾到点即停
             动画尾巴      DURATION 到点时图还没抓到就继续播动画（循环视频，看不出接缝），
-                          续尾期间每 ANIM_TAIL_RETRY 秒（默认 2）重新抓一次，最多续
-                          ANIM_TAIL_MAX 秒（默认 20），仍无图才退回兜底页；设 0 即不续尾
+                          续尾期间同样连续抓，最多续 ANIM_TAIL_MAX 秒（默认 20），
+                          仍无图才退回兜底页；设 0 即不续尾
             首帧         动画结束后补发一次抓取，最多再等 FIRST_WAIT_MS（默认 1500ms）；
                           抓取未完成则先用缓存/兜底文案上屏，完成后自动重绘，
                           启动 5 分钟内每 10 秒重试，因此动画最后一帧不会长时间定格
@@ -3051,3 +3051,4 @@ jobs:
             99-bootanim
             drm_ui_logic.h
             INSTALL.txt
+#（注：内容由AI生成）
