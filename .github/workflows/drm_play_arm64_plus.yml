@@ -432,7 +432,7 @@ jobs:
           #define BPP           32
           #define FPS           25
           #define DURATION      49      /* 开机动画播放时间（秒），只改这个数即可调整时长 */
-          #define ANIM_FETCH_START 40    /* 第几秒才开始抓（此前的 eth1 都还没枚举出来） */
+          #define ANIM_FETCH_START 30    /* 第几秒才开始抓（eth1 实测 20~33 秒枚举完成） */
           #define ANIM_FETCH_GAP_MS 300  /* 两次抓取之间的最小间隔，防止秒级 fork 风暴 */
           #define ANIM_TAIL_MAX 40       /* 图未就绪时动画最多再续多少秒（0=不续尾） */
           #define ANIM_TAIL_NIC  "eth1"  /* 只有这个网卡在，才认为链路可能马上来 */
@@ -610,9 +610,11 @@ jobs:
           static uint8_t *g_canvas[PAGE_COUNT];
           static long g_canvas_ms[PAGE_COUNT];
           static uint8_t *g_scratch = NULL;
-          static pid_t g_fetch_pid = 0;
+          static pid_t g_fetch_pid = 0;      /* 背景图抓取（一批以此为准） */
+          static pid_t g_txt_pid = 0;        /* 短句抓取，独立计时，不拖住出图 */
           static int g_fetch_tries = 0;
           static long g_fetch_start_ms = 0;
+          static long g_txt_start_ms = 0;
           static int g_netdiag_dumped = 0;
           static time_t g_last_fetch_try = 0;
           static drmModeCrtc *g_saved_crtc = NULL;
@@ -1808,87 +1810,107 @@ jobs:
               fclose(f);
           }
 
+          /* 起一个只抓单个 URL 的短命子进程：完成即写自己的 rc/err，成功才原子替换缓存。
+           * 背景图与短句分开跑，背景图一到就能出图，不必等短句那份慢请求。 */
+          static pid_t spawn_one(const char *label, const char *url, const char *tmp,
+                                 const char *dst) {
+              pid_t p = fork();
+              if (p != 0) return p;
+              setpgid(0, 0);
+              {
+                  char cmd[640];
+                  /* ★ wget 在 OpenWrt 上是 uclient-fetch 的软链，只认 -q/-O/--timeout，
+                   * 不能用 GNU 的 -nv。退出码与 stderr 各自落盘，方便写进日志。 */
+                  snprintf(cmd, sizeof(cmd),
+                           "wget -q -O %s --timeout=%d '%s' 2>/tmp/.drm_%s.err; "
+                           "r=$?; echo \"rc=$r\" > /tmp/.drm_%s.rc; "
+                           "[ $r = 0 ] && mv -f %s %s; exit $r",
+                           tmp, HTTP_TIMEOUT, url, label, label, tmp, dst);
+                  execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+              }
+              _exit(0);
+          }
+
           static void fetcher_start(void) {
               if (g_fetch_pid > 0) {
                   if (waitpid(g_fetch_pid, NULL, WNOHANG) == 0) return;
                   g_fetch_pid = 0;
               }
               netdiag_snapshot();
+              /* bg 每次发起都重新下载：15 分钟定时刷新靠的就是它换图；
+               * 动画期只在背景缺失时才会走到这里，不会无谓重复。 */
               {
-                  pid_t p = fork();
-                  if (p == 0) {
-                      char cmd[1024];
-                      setpgid(0, 0);
-                      /* ★ wget 在 OpenWrt 上是 uclient-fetch 的软链，只认 -q/-O/--timeout，
-                       * 不能用 GNU 的 -nv。每个 URL 的退出码单独记一行到 /tmp/.drm_fetch_rc，
-                       * 具体失败文本（bad address=解析失败，Network is unreachable=无路由，
-                       * Connection timed out=对端不通）留在 /tmp/.drm_fetch_err，
-                       * 都会随下一次失败写进 /tmp/drm_play.log。 */
-                      snprintf(cmd, sizeof(cmd),
-                               ": > /tmp/.drm_fetch_err; : > /tmp/.drm_fetch_rc; "
-                               "(wget -q -O /tmp/.ht.new --timeout=%d '%s' 2>/tmp/.ht.err; "
-                               "r=$?; echo \"hitokoto=$r\" >>/tmp/.drm_fetch_rc; "
-                               "if [ $r = 0 ]; then mv -f /tmp/.ht.new %s; "
-                               "else tail -n 2 /tmp/.ht.err >>/tmp/.drm_fetch_err; fi) & "
-                               "(wget -q -O /tmp/.bg.new --timeout=%d '%s' 2>/tmp/.bg.err; "
-                               "r=$?; echo \"picsum=$r\" >>/tmp/.drm_fetch_rc; "
-                               "if [ $r = 0 ]; then mv -f /tmp/.bg.new %s; "
-                               "else tail -n 2 /tmp/.bg.err >>/tmp/.drm_fetch_err; fi) & "
-                               "wait",
-                               HTTP_TIMEOUT, HITOKOTO_URL, HITOKOTO_CACHE,
-                               HTTP_TIMEOUT, PICSUM_URL, BG_CACHE);
-                      execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
-                      _exit(0);
-                  }
+                  pid_t p = spawn_one("bg", PICSUM_URL, "/tmp/.bg.new", BG_CACHE);
                   if (p > 0) {
                       g_fetch_pid = p;
-                      g_fetch_tries++;
                       g_fetch_start_ms = now_ms();
+                      g_fetch_tries++;
+                  }
+              }
+              if (g_txt_pid == 0) {
+                  pid_t p = spawn_one("txt", HITOKOTO_URL, "/tmp/.ht.new", HITOKOTO_CACHE);
+                  if (p > 0) {
+                      g_txt_pid = p;
+                      g_txt_start_ms = now_ms();
                   }
               }
           }
 
-          static int fetcher_poll(void) {
-              if (g_fetch_pid <= 0) return 0;
-              /* ★ 单批硬上限：wget 的 --timeout 只管网络读写，DNS 卡住时
-               * getaddrinfo 可能拖很久。不设上限，这一批会一直占着 g_fetch_pid，
-               * "上一批结束就立刻下一批"就退化成一整段空窗。 */
-              if (now_ms() - g_fetch_start_ms > (long)(HTTP_TIMEOUT + 3) * 1000L) {
-                  kill(-g_fetch_pid, SIGKILL);
-                  kill(g_fetch_pid, SIGKILL);
-                  waitpid(g_fetch_pid, NULL, 0);
-                  g_fetch_pid = 0;
-                  logmsg("fetch: 第 %d 次抓取超过 %d 秒未返回，已强制中止",
-                         g_fetch_tries, HTTP_TIMEOUT + 3);
+          static int fetcher_busy(void) {
+              return g_fetch_pid > 0 || g_txt_pid > 0;
+          }
+
+          /* 单批硬上限：wget 的 --timeout 只管网络读写，DNS 卡住时 getaddrinfo
+           * 可能拖很久。不设上限，一个卡死的解析就能占满整个续尾窗口。 */
+          static void reap_or_kill(pid_t *pid, long start_ms, const char *what) {
+              long dur;
+              char rc[64], err[200];
+              if (*pid <= 0) return;
+              if (now_ms() - start_ms > (long)(HTTP_TIMEOUT + 3) * 1000L) {
+                  kill(-*pid, SIGKILL);
+                  kill(*pid, SIGKILL);
+                  waitpid(*pid, NULL, 0);
+                  *pid = 0;
+                  logmsg("fetch: %s 超过 %d 秒未返回，已强制中止", what, HTTP_TIMEOUT + 3);
+                  return;
+              }
+              if (waitpid(*pid, NULL, WNOHANG) != *pid) return;
+              dur = now_ms() - start_ms;
+              *pid = 0;
+              rc[0] = '\0';
+              err[0] = '\0';
+              {
+                  char path[64];
+                  snprintf(path, sizeof(path), "/tmp/.drm_%s.rc", what);
+                  file_one_line(path, rc, sizeof(rc));
+                  snprintf(path, sizeof(path), "/tmp/.drm_%s.err", what);
+                  file_one_line(path, err, sizeof(err));
+              }
+              if (rc[0] == '\0' || strcmp(rc, "rc=0") != 0) {
+                  if (g_fetch_tries <= 8 || g_fetch_tries % 10 == 0)
+                      logmsg("fetch: %s 失败 用时 %.1fs（%s %s）", what, dur / 1000.0,
+                             rc[0] ? rc : "rc 未知",
+                             err[0] ? err : "无输出");
                   if (!g_netdiag_dumped) {
                       g_netdiag_dumped = 1;
                       netdiag_dump_to_log();
                   }
-                  return 1;
+              } else {
+                  logmsg("fetch: %s 成功 用时 %.1fs", what, dur / 1000.0);
               }
-              if (waitpid(g_fetch_pid, NULL, WNOHANG) == g_fetch_pid) {
-                  int ok = (access(BG_CACHE, R_OK) == 0);
-                  long dur = now_ms() - g_fetch_start_ms;
-                  char rc[96], err[220];
-                  g_fetch_pid = 0;
-                  file_one_line("/tmp/.drm_fetch_rc", rc, sizeof(rc));
-                  file_one_line("/tmp/.drm_fetch_err", err, sizeof(err));
-                  if (ok) {
-                      logmsg("fetch: 第 %d 次抓取成功，用时 %.1fs（%s）",
-                             g_fetch_tries, dur / 1000.0, rc[0] ? rc : "rc 未知");
-                  } else if (g_fetch_tries <= 8 || g_fetch_tries % 10 == 0) {
-                      logmsg("fetch: 第 %d 次抓取失败，用时 %.1fs rc[%s] %s",
-                             g_fetch_tries, dur / 1000.0,
-                             rc[0] ? rc : "无",
-                             err[0] ? err : "wget 无输出");
-                  }
-                  if (!ok && !g_netdiag_dumped) {
-                      g_netdiag_dumped = 1;
-                      netdiag_dump_to_log();
-                  }
-                  return 1;
-              }
-              return 0;
+          }
+
+          /* 返回 1 表示第 1 页需要重绘：背景图这批落定，或短句拿到了新文案。 */
+          static int fetcher_poll(void) {
+              int changed = 0;
+              int bg_was = (g_fetch_pid > 0);
+              int txt_was = (g_txt_pid > 0);
+              if (!bg_was && !txt_was) return 0;
+              reap_or_kill(&g_fetch_pid, g_fetch_start_ms, "bg");
+              reap_or_kill(&g_txt_pid, g_txt_start_ms, "txt");
+              if (bg_was && g_fetch_pid == 0) changed = 1;
+              if (txt_was && g_txt_pid == 0 && access(HITOKOTO_CACHE, R_OK) == 0) changed = 1;
+              return changed;
           }
 
           static void fetch_hitokoto(char *text_buf, size_t buf_size) {
@@ -2719,6 +2741,7 @@ jobs:
                       } else if (now_fetch_ms - anim_fetch_ms >= ANIM_FETCH_GAP_MS) {
                           anim_fetch_ms = now_fetch_ms;
                           fetcher_start();
+                          logmsg("fetch: 第 %d 批已发起 t=%lds", g_fetch_tries, elapsed);
                       }
                   }
                   fi = frame_count % total_frames;
@@ -3125,11 +3148,12 @@ jobs:
           启动时序（可调）
           --------------------------------------------
             开机动画      DURATION 秒（默认 49），源码里只改这一个数即可调整时长
-            网络抓取      前 ANIM_FETCH_START 秒（默认 40）一个请求都不发——实测 eth1
-                          （RNDIS）要到开机 20~33 秒才枚举出来，更早抓必定空跑；
-                          从第 40 秒起改成连续抓：上一批下载一结束就立刻发下一批，
+            网络抓取      前 ANIM_FETCH_START 秒（默认 30）一个请求都不发——实测 eth1
+                          （RNDIS）在开机 20~33 秒之间枚举完成，更早抓必定空跑；
+                          从第 30 秒起改成连续抓：上一批下载一结束就立刻发下一批，
                           只在两次启动间设 ANIM_FETCH_GAP_MS（默认 300ms）下限，
-                          抓到图或动画/续尾到点即停
+                          抓到图或动画/续尾到点即停。背景图与短句各自独立成进程，
+                          背景图一到就出图，不等短句那份慢请求
             动画尾巴      DURATION 到点时图还没抓到就继续播动画（循环视频，看不出接缝），
                           续尾期间同样连续抓，最多续 ANIM_TAIL_MAX 秒（默认 40），
                           仍无图才退回兜底页；仅当 /sys/class/net/eth1 已存在（模组
@@ -3157,16 +3181,20 @@ jobs:
           排查
           --------------------------------------------
             运行日志    cat /tmp/drm_play.log
-                        每次抓取结束记一行，形如
-                          fetch: 第 7 次抓取失败，用时 8.2s rc[hitokoto=4 picsum=4]                           wget: bad address 'picsum.photos'
-                          fetch: 第 8 次抓取成功，用时 1.1s（hitokoto=0 picsum=0）
+                        发起、落定各记一行，形如
+                          fetch: 第 2 批已发起 t=31s
+                          fetch: bg 成功 用时 1.6s
+                          fetch: txt 成功 用时 5.9s
+                          fetch: bg 失败 用时 0.4s（rc=4 wget: bad address 'picsum.photos'）
+                        bg = 背景图（picsum），txt = 短句（hitokoto），各自计时，
+                        失败时带上 wget 原文，能直接分清是解析、路由还是对端超时。
                         第一次抓取时还会拍一份网络快照，首次失败后整段抄进日志，
                         以 netdiag| 开头（resolv.conf、默认路由、eth1 地址、
                         nslookup 两个目标域名），兜底页只闪一两秒也照样留证。
-            抓取报错    cat /tmp/.drm_fetch_err（每次抓取覆盖写；rc=4 多为 DNS 或
-                        网络不可达，rc=8 是服务器返回错误，bad address=解析失败）
-                        单批超过 HTTP_TIMEOUT+3 秒未返回会被强制中止并记一行，
-                        避免一次卡死的解析占住整个续尾窗口。
+            抓取报错    cat /tmp/.drm_bg.err /tmp/.drm_txt.err（每次抓取覆盖写；
+                        rc=4 多为 DNS 或网络不可达，rc=8 是服务器返回错误，
+                        bad address=解析失败）；单次超过 HTTP_TIMEOUT+3 秒未返回
+                        会被强制中止并记一行，避免一次卡死的解析占住整个续尾窗口。
                         启动时会记录背光节点/量程/生效 level、触摸设备与 ABS 量程映射，
                         退出时记录"抬手兜底次数/事件队列溢出次数"。
             亮度配置    cat /etc/config/drm_play_arm64
