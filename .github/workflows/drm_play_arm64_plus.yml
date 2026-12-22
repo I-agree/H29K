@@ -2891,12 +2891,12 @@ jobs:
                           tail_cap = ANIM_TAIL_MAX;
                       }
                       if (elapsed >= DURATION + tail_cap) break;
+                      if (access(BG_CACHE, R_OK) == 0) break;
                       if (!tail_announced) {
                           tail_announced = 1;
                           logmsg("startup: 动画到点，图未就绪，进入续尾（上限 %d 秒）",
                                  (int)tail_cap);
                       }
-                      if (access(BG_CACHE, R_OK) == 0) break;
                   }
                   /* ★ eth1（RNDIS）要到开机 20~33 秒才枚举出来，更早抓必定空跑，
                    * 所以 ANIM_FETCH_START 秒之前一个请求都不发。到点后改成"上一批
