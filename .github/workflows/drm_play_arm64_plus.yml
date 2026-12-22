@@ -448,8 +448,9 @@ jobs:
           #define FONT_SIZE     28.0f
           #define REFRESH_SEC   (15 * 60)   /* 第 1 页 15 分钟 */
           #define INFO_REFRESH_SEC  60      /* 第 2 页 60 秒 */
-          #define HTTP_TIMEOUT  8       /* 单次连接/读写超时（秒），国内源实测 0~1 秒 */
-          #define FETCH_HARD_SEC 25     /* 单批硬上限：背景图是 JSON + 图片两次串行请求 */
+          #define HTTP_TIMEOUT  8       /* 首屏单次超时（秒）：国内源实测 0~1 秒，8 秒已极宽松 */
+          #define REFRESH_TIMEOUT 20    /* 刷新单次超时（秒）：跨境源慢，屏上已有内容不必抢 */
+          #define FETCH_HARD_SEC 25     /* 单批硬上限：首屏是 JSON + 图片两次串行请求 */
           #define MAX_CHARS_PER_LINE  15
           /* ★ 第 1 页文字颜色 (R, G, B) ★ */
           #define TEXT_R   0
@@ -458,15 +459,15 @@ jobs:
           /* ★ 第 2 页字体大小 ★ */
           #define INFO_TITLE_SIZE  22.0f
           #define INFO_FONT_SIZE   19.0f
-          /* ★ 数据源：短句用一言，图片用必应每日图。
-           * 一言在 Cloudflare 后面，实测 5 秒、最坏会整段卡死到 25 秒，所以给它
-           * 一个 8 秒的档期，超时就用国内诗词接口顶上（0 秒），宁可换一句诗也不
-           * 让首屏挂写死的兜底文案。背景图全走国内，JSON 0.3 秒 + 图片 0.6 秒。 */
-          #define QUOTE_URL       "https://v1.hitokoto.cn/?c=f&max_length=60"
-          #define QUOTE_BACKUP_URL "https://v1.jinrishici.com/all.json"
-          #define BG_JSON_URL     "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1"
-          #define BG_IMG_BASE     "https://cn.bing.com"
-          #define BG_INTL_URL     "https://picsum.photos/320/172"
+          /* ★ 数据源分首屏与刷新两组，判据是"缓存在不在"：
+           *   首屏组（缓存缺失，屏上是空的）必须快 —— 必应每日图 0.7 秒、今日诗词 0 秒；
+           *   刷新组（缓存已在，屏上有内容）可以慢 —— picsum 随机图、一言原句，
+           *   实测 5~25 秒不等，反正换图换句是后台完成的，旧内容一直显示着。 */
+          #define BG_FIRST_URL      "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1"
+          #define BG_FIRST_BASE     "https://cn.bing.com"
+          #define BG_REFRESH_URL    "https://picsum.photos/320/172"
+          #define QUOTE_FIRST_URL   "https://v1.jinrishici.com/all.json"
+          #define QUOTE_REFRESH_URL "https://v1.hitokoto.cn/?c=f&max_length=60"
           #define HITOKOTO_CACHE "/tmp/.drm_hitokoto"
           #define BG_CACHE       "/tmp/.drm_bg_img"
           #define QMODEM_RUNDIR  "/var/run/qmodem"
@@ -1899,11 +1900,18 @@ jobs:
               _exit(0);
           }
 
-          /* 背景图：必应每日图先取 JSON 里的 url，再按屏幕尺寸取 320x172 的 JPEG
-           * （带 w/h/c 参数，服务端直接给到目标尺寸，省掉缩放）；取不到就退回随机图。
-           * 两个地址都是国内直连，实测 JSON 0.3 秒、图片 0.6 秒。 */
-          static pid_t spawn_bg(const char *tmp, const char *dst) {
+          /* ★ 首屏与刷新分两套源：
+           *   缓存还没有 = 屏上什么都没有，必须走国内源立刻出图（必应 JSON 0.3s + 图 0.6s）；
+           *   缓存已经在 = 图在屏上，刷新慢几秒没人看得见，换回随机源（picsum）拿新图。
+           * 这就是"首次国内、刷新国外"，首屏速度和图片多样性都拿到。 */
+          static pid_t spawn_bg(const char *tmp, const char *dst, int first) {
               static char script[900];
+              if (!first) {
+                  snprintf(script, sizeof(script),
+                           "wget -q -O %s --timeout=%d '%s'",
+                           tmp, REFRESH_TIMEOUT, BG_REFRESH_URL);
+                  return spawn_sh("bg", script, tmp, dst);
+              }
               snprintf(script, sizeof(script),
                        "j=$(wget -q -O - --timeout=%d '%s')\n"
                        "u=$(printf '%%s' \"$j\" | sed -n 's/.*\"url\":\"\\([^\"]*\\)\".*/\\1/p')\n"
@@ -1912,22 +1920,28 @@ jobs:
                        "else\n"
                        "  wget -q -O %s --timeout=%d '%s'\n"
                        "fi",
-                       HTTP_TIMEOUT, BG_JSON_URL, tmp, HTTP_TIMEOUT,
-                       BG_IMG_BASE, SCREEN_W, SCREEN_H, tmp, HTTP_TIMEOUT, BG_INTL_URL);
+                       HTTP_TIMEOUT, BG_FIRST_URL, tmp, HTTP_TIMEOUT,
+                       BG_FIRST_BASE, SCREEN_W, SCREEN_H, tmp, HTTP_TIMEOUT, BG_REFRESH_URL);
               return spawn_sh("bg", script, tmp, dst);
           }
 
-          /* 短句：先取一言，返回体里没有 hitokoto 字段就换国内诗词接口顶上。
-           * 两个接口都是 JSON，解析时先找 content 再找 hitokoto，落盘的是哪份都能解。 */
-          static pid_t spawn_quote(const char *tmp, const char *dst) {
+          /* 短句同理：首次取国内诗词接口（0 秒，保证首屏有真句子），
+           * 之后每次刷新取一言。解析时先找 content 再找 hitokoto，两份都能解。 */
+          static pid_t spawn_quote(const char *tmp, const char *dst, int first) {
               static char script[700];
+              if (!first) {
+                  snprintf(script, sizeof(script),
+                           "wget -q -O %s --timeout=%d '%s'",
+                           tmp, REFRESH_TIMEOUT, QUOTE_REFRESH_URL);
+                  return spawn_sh("txt", script, tmp, dst);
+              }
               snprintf(script, sizeof(script),
                        "j=$(wget -q -O - --timeout=%d '%s')\n"
                        "case \"$j\" in\n"
-                       "  *'\"hitokoto\"'*) printf '%%s' \"$j\" > %s ;;\n"
+                       "  *'\"content\"'*) printf '%%s' \"$j\" > %s ;;\n"
                        "  *) wget -q -O %s --timeout=%d '%s' ;;\n"
                        "esac",
-                       HTTP_TIMEOUT, QUOTE_URL, tmp, tmp, HTTP_TIMEOUT, QUOTE_BACKUP_URL);
+                       HTTP_TIMEOUT, QUOTE_FIRST_URL, tmp, tmp, HTTP_TIMEOUT, QUOTE_REFRESH_URL);
               return spawn_sh("txt", script, tmp, dst);
           }
 
@@ -1941,7 +1955,7 @@ jobs:
               /* bg 每次发起都重新下载：15 分钟定时刷新靠的就是它换图；
                * 动画期只在背景缺失时才会走到这里，不会无谓重复。 */
               {
-                  pid_t p = spawn_bg("/tmp/.bg.new", BG_CACHE);
+                  pid_t p = spawn_bg("/tmp/.bg.new", BG_CACHE, access(BG_CACHE, R_OK) != 0);
                   if (p > 0) {
                       g_fetch_pid = p;
                       g_fetch_start_ms = now_ms();
@@ -1949,7 +1963,8 @@ jobs:
                   }
               }
               if (g_txt_pid == 0) {
-                  pid_t p = spawn_quote("/tmp/.ht.new", HITOKOTO_CACHE);
+                  pid_t p = spawn_quote("/tmp/.ht.new", HITOKOTO_CACHE,
+                                        access(HITOKOTO_CACHE, R_OK) != 0);
                   if (p > 0) {
                       g_txt_pid = p;
                       g_txt_start_ms = now_ms();
@@ -1965,7 +1980,7 @@ jobs:
           static void text_start(void) {
               pid_t p;
               if (g_txt_pid > 0 || access(HITOKOTO_CACHE, R_OK) == 0) return;
-              p = spawn_quote("/tmp/.ht.new", HITOKOTO_CACHE);
+              p = spawn_quote("/tmp/.ht.new", HITOKOTO_CACHE, 1);
               if (p > 0) {
                   g_txt_pid = p;
                   g_txt_start_ms = now_ms();
@@ -2938,7 +2953,8 @@ jobs:
                              now_ms() - anim_fetch_ms >= ANIM_FETCH_GAP_MS) {
                       anim_fetch_ms = now_ms();
                       fetcher_start();
-                      logmsg("fetch: 第 %d 批已发起 t=%lds", g_fetch_tries, elapsed);
+                      logmsg("fetch: 第 %d 批已发起 t=%lds 源=%s", g_fetch_tries, elapsed,
+                             access(BG_CACHE, R_OK) != 0 ? "首屏(国内)" : "刷新(跨境)");
                   }
                   fi = frame_count % total_frames;
                   copy_centered(map[cur], dumb[cur].pitch,
@@ -3173,6 +3189,7 @@ jobs:
                       if (!screen_off_state && (time_t)(tnow - last_refresh) >=
                           ((cur_page == PAGE_HITOKOTO) ? (time_t)REFRESH_SEC : (time_t)INFO_REFRESH_SEC)) {
                           if (cur_page == PAGE_HITOKOTO) {
+                              logmsg("refresh: 定时刷新，后台换图换句（跨境源，慢不影响显示）");
                               fetcher_start();
                           } else if (cur_page == PAGE_MODEM) {
                               /* ★ 定时刷新时重置标志位，强制重新采集最新数据 */
@@ -3301,7 +3318,7 @@ jobs:
           --------------------------------------------
           页面（共 4 页，上下滑动循环翻页）
           --------------------------------------------
-            第 1 页  一言短句 + 每日背景图   每 15 分钟刷新
+            第 1 页  短句 + 背景图           每 15 分钟刷新
             第 2 页  上网模块信息（黑底白字）每 60 秒刷新
             第 3 页  亮度调节               拖动滑块，实时生效，松手自动保存
             第 4 页  设备                   按住滑块拖到最右 → 重启设备
@@ -3359,12 +3376,16 @@ jobs:
           启动时序（可调）
           --------------------------------------------
             开机动画      DURATION 秒（默认 49），源码里只改这一个数即可调整时长
-            网络抓取      HTTP_TIMEOUT 默认 8 秒（连接/读写单次超时）。
-                          短句走一言，一言在 Cloudflare 后面，实测 5 秒、最坏
-                          卡到 25 秒，所以只给它 8 秒档期，超时就换今日诗词顶上
-                          （国内 0 秒）——宁可换一句诗，也不让首屏挂写死的文案；
-                          背景图走必应每日图（JSON 0.3 秒 + 320x172 图片 0.6 秒），
-                          取不到再退回 picsum。
+            网络抓取      首屏与刷新用两套源，判据是缓存存不存在：
+                          首屏（屏幕上还什么都没有）必须快 —— 背景图取必应每日图
+                          （JSON 0.3 秒 + 320x172 图 0.6 秒，国内直连），
+                          短句取今日诗词（0 秒）；超时 HTTP_TIMEOUT 默认 8 秒；
+                          刷新（图已上屏，换图换句在后台做）走跨境源 ——
+                          背景图 picsum.photos、短句一言，快慢都不影响观感，
+                          超时 REFRESH_TIMEOUT 默认 20 秒，失败就保持原内容，
+                          下一个刷新周期再试。
+                          实测跨境到 Cloudflare 下载 300 字节要 5~26 秒且会整段
+                          卡死，所以它只能做刷新，不能做首屏。
                           前 ANIM_FETCH_START 秒（默认 30）一个请求都不发——实测 eth1
                           （RNDIS）在开机 20~33 秒之间枚举完成，更早抓必定空跑；
                           第 ANIM_WARM_START 秒（默认 18，此时 eth1 通常已在）先做
@@ -3405,8 +3426,8 @@ jobs:
                           fetch: bg 成功 用时 1.6s
                           fetch: txt 成功 用时 5.9s
                           fetch: bg 失败 用时 0.4s（rc=4 wget: bad address 'cn.bing.com'）
-                        bg = 背景图（必应每日图，兜底 picsum），
-                        txt = 短句（一言，超时换今日诗词），各自计时，
+                        bg = 背景图，txt = 短句，各自计时；'源=首屏(国内)' /
+                        '源=刷新(跨境)' 标明这一批走的是哪套源
                         失败时带上 wget 原文，能直接分清是解析、路由还是对端超时；
                         成功要同时满足"退出码 0"和"缓存文件已在"，不信单一口径。
                         warm| 行给出开机时那次 DNS 预热两个域名的实测解析耗时。
