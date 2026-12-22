@@ -449,8 +449,9 @@ jobs:
           #define FONT_SIZE     28.0f
           #define REFRESH_SEC   (15 * 60)   /* 第 1 页 15 分钟 */
           #define INFO_REFRESH_SEC  60      /* 第 2 页 60 秒 */
-          #define HTTP_TIMEOUT  15      /* 单次连接/读写超时（秒），跨境 CDN 8 秒太紧 */
-          #define FETCH_HARD_SEC (HTTP_TIMEOUT + 5)  /* 单批硬上限，超时整组杀掉 */
+          #define HTTP_TIMEOUT  25      /* 单次连接/读写超时（秒），实测跨境到 CDN 最慢 18.3 秒 */
+          #define FETCH_HARD_SEC (HTTP_TIMEOUT + 15) /* 单批硬上限，必须明显高于最慢成功耗时，
+                                                 否则慢请求在成功前就被杀掉，重试又从零开始 */
           #define MAX_CHARS_PER_LINE  15
           /* ★ 第 1 页文字颜色 (R, G, B) ★ */
           #define TEXT_R   0
@@ -3348,7 +3349,8 @@ jobs:
           启动时序（可调）
           --------------------------------------------
             开机动画      DURATION 秒（默认 49），源码里只改这一个数即可调整时长
-            网络抓取      HTTP_TIMEOUT 默认 15 秒（连接/读写单次超时），
+            网络抓取      HTTP_TIMEOUT 默认 25 秒（连接/读写单次超时，实测跨境最慢
+                          18.3 秒，留足余量），
                           前 ANIM_FETCH_START 秒（默认 30）一个请求都不发——实测 eth1
                           （RNDIS）在开机 20~33 秒之间枚举完成，更早抓必定空跑；
                           第 ANIM_WARM_START 秒（默认 18，此时 eth1 通常已在）先做
@@ -3407,7 +3409,7 @@ jobs:
                         开机链路晚到都能第一时间反映，不必等 15 分钟定时刷新。
             抓取报错    cat /tmp/.drm_bg.err /tmp/.drm_txt.err（每次抓取覆盖写；
                         rc=4 = 连接失败或超时，rc=5 = 证书错误，rc=8 = 服务器返回错误，
-                        bad address=解析失败）；单次超过 FETCH_HARD_SEC（默认 20 秒）
+                        bad address=解析失败）；单次超过 FETCH_HARD_SEC（默认 40 秒）
                         未返回会被强制中止并记一行。
             路径体检    probe| 行给出同一时刻"国内站点"与"Cloudflare 站点"的
                         --spider 耗时对比；国内 1 秒而 Cloudflare 十几秒，
@@ -3442,3 +3444,4 @@ jobs:
             99-bootanim
             drm_ui_logic.h
             INSTALL.txt
+#（注：内容由AI生成）
