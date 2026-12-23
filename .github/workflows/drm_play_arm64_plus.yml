@@ -449,8 +449,8 @@ jobs:
           #define REFRESH_SEC   (15 * 60)   /* 第 1 页 15 分钟 */
           #define INFO_REFRESH_SEC  60      /* 第 2 页 60 秒 */
           #define HTTP_TIMEOUT  8       /* 首屏单次超时（秒）：国内源实测 0~1 秒，8 秒已极宽松 */
-          #define REFRESH_TIMEOUT 20    /* 刷新单次超时（秒）：跨境源慢，屏上已有内容不必抢 */
-          #define FETCH_HARD_SEC 25     /* 单批硬上限：首屏是 JSON + 图片两次串行请求 */
+          #define REFRESH_TIMEOUT 25    /* 刷新单次超时（秒）：跨境源实测 5~26 秒，20 秒会丢一部分 */
+          #define FETCH_HARD_SEC 30     /* 单批硬上限：必须大于 REFRESH_TIMEOUT，否则自己先把 wget 杀掉 */
           #define MAX_CHARS_PER_LINE  15
           /* ★ 第 1 页文字颜色 (R, G, B) ★ */
           #define TEXT_R   0
@@ -573,16 +573,212 @@ jobs:
 
           /* ================================================================ */
 
-          #define FALLBACK_COUNT 4
+          /* 内置语句池：刷新那句是跨境源，链路差的时候 20 秒都拿不回来，
+           * 就从这个池里按序取一条顶上——每 15 分钟句子照样在变，不依赖网络。
+           * 每条都是"正文\n\n——出处"，点屏上直接用，写缓存时拆成 JSON。 */
+          #define POOL_SEP "\n\n——"
+          #define FALLBACK_COUNT 200
           static const char *FALLBACK_TEXTS[FALLBACK_COUNT] = {
-              "山林不向四季起誓，荣枯随缘；\n"
-              "海洋不需对沙滩承诺，遇合尽兴。",
-              "喜欢就处，别问是朋友还是恋人！\n"
-              "关系不是绳子，非要绑住谁的手脚。",
-              "缘分就像山风，吹到哪儿都是风景。\n"
-              "能走一段是礼物，能走一生是运气。",
-              "被你改变的那部分我，\n"
-              "代替了你永远陪在了我的身边。"
+              "流浪去吧，总会在世界的一角找到愿意懂你的人。\n\n——几米",
+              "我们在年少时并不知道，有些乐章一旦开始，唱的就是曲终人散。\n\n——九ちのセカィ",
+              "故乡的云。上古的玉。随手的诗。十九岁的你。\n\n——可遇不可求的事",
+              "记得当时年纪小，你爱卖萌我爱笑。\n\n——网络",
+              "生活就像愤怒的小鸟，失败后总有几只猪在笑。\n\n——网络",
+              "天空本是一种风景，可是遇见你之后，它变成了一种心情。\n\n——九ちのセカィ",
+              "活着就是为了改变世界。\n\n——Apple",
+              "一定是红线下得太乱，才不小心把我和你绑在一起了……却没系稳。\n\n——_好多虫漫画",
+              "没有回忆就去创造回忆，没有道路就去开辟道路。\n\n——平安夜的噩梦",
+              "我觉得，我这辈子最灿烂的笑容，大概都奉献给我电脑屏幕了。\n\n——bilibili",
+              "请叫我女王大人~\n\n——十万个冷笑话",
+              "那么，问题来了…\n\n——中国山东找蓝翔",
+              "空山新雨后，兵长一米六。\n\n——百度贴吧",
+              "孙大圣，快收了神通吧！\n\n——西游记",
+              "我和我的小伙伴们都惊呆了！\n\n——我和我的小伙伴们都惊呆了",
+              "胸部的大小并没有关系，重要的是存在于那里的温暖。\n\n——dreamless_milky",
+              "大地母亲在忽悠着你。\n\n——魔兽世界",
+              "你最无暇的时光是哪段，你又把它奉献给了谁？\n\n——B站弹幕",
+              "只要一息尚存，就还有希望。\n\n——格言",
+              "赢了萌王，输了京介\n\n——萌王评语",
+              "小胖子溜边走~\n\n——囧的呼唤",
+              "一懒众衫小。\n\n——qq空间",
+              "缘，妙不可言\n\n——阅后即瞎",
+              "今天是一起养狗，以后就一起遛狗，日久生情，狗又生狗。\n\n——我的少女时代",
+              "生死去留，棚头傀儡。一线断时，落落磊磊。\n\n——豆瓣网友",
+              "夜深忽梦少年事，唯梦闲人不梦君。\n\n——柒",
+              "相传胜利者肯定手持正义,那仅是因为正义可以被胜利者定义\n\n——天空之边",
+              "他能给的，你付不起！\n\n——终极恶女",
+              "你无法比此刻更年轻\n\n——一位网友",
+              "这不是神经病，是理想\n\n——大话西游之紫霞仙子",
+              "永远相信美好的事情，即将发生\n\n——XiaoMi",
+              "向来是据理力争，从不曾无理取闹。\n\n——胡向荣",
+              "可这世间疾苦，照样没放过我\n\n——来自网络",
+              "一切不谈语境的真理都是耍流氓\n\n——来自网络",
+              "活着努力干，死了无遗憾！\n\n——Holio",
+              "人生最好的三种状态：不期而遇、不言而喻、不药而愈——乃一俗人\n\n——网易云音乐",
+              "永远不要活在过去的回忆里；昨天的太阳，晒不干今天的衣裳！\n\n——Qihoo360",
+              "我李某相貌堂堂，妻子花容月貌，岂会生出你这种山野莽夫呢？\n\n——十万个冷笑话",
+              "你总是这样轻言放弃的话，无论多久都只会原地踏步\n\n——Qihoo360",
+              "厚道的人 运气都不会太差\n\n——Xiaomi",
+              "人红是非多，人傻当枪使。人蠢猛跟风，人笨不自知。\n\n——----来自网络",
+              "承蒙遇见，三生有幸\n\n——晓良",
+              "保持好迎接强者的心态，才是初心\n\n——syc",
+              "童话只美在真实却从不续写。\n\n——世界沉睡童话",
+              "有这种“自己又给人添麻烦了”的想法的人，都很敏感善良吧……\n\n——B、Mirror",
+              "愿你遍布祖国山河，觉得人生也值得。\n\n——晓良",
+              "你知不知道，难做的事和应该做的事，往往是同一件事。\n\n——天气预报员",
+              "Think twice, code once.\n\n——毛啸",
+              "绝望自有绝望的力量，正如希望自有希望的无能.\n\n——XiaoMaFenJu",
+              "即使天还没有亮，固执做梦的人，身前会有光。\n\n——日食记",
+              "为什么你宁愿吃生活上的苦 而不愿意吃学习上的苦？\n\n——知乎",
+              "愿人生如剑、立起寒光四射、躺倒四射寒光\n\n——汪国真",
+              "春来我不先游泳，哪只虫儿敢过江？\n\n——贺指导",
+              "钱塘风雨起苍黄，贺鸡儿楠过大江。\n\n——贺指导",
+              "我们控制，我们收容，我们保护。\n\n——scp基金会",
+              "有的时候我真觉得全世界都像海上撞沉了船，最要紧的还是救出自己\n\n——易卜生",
+              "上帝不会为难头脑简单的孩子\n\n——句子迷",
+              "寻找比自己更没用的人，沉浸于这样的优越感中。\n\n——雨き声残響",
+              "花在女人身上的钱不能省，就算省了也不能让她知道。\n\n——Internet",
+              "节日的意义，就是用美好的方式消耗时间\n\n——日食记",
+              "我想要山盟，你却带给我海誓。\n\n——山有木兮",
+              "我想去天涯，你却带我去海角。\n\n——山有木兮",
+              "有生之年遇到你，竟花光我所有的运气。\n\n——林夕",
+              "无论将来会遇到谁，生活都是先从遇到自己开始的。\n\n——苏晨",
+              "我听到水流进入我的身体，我听到阳光穿透海面。\n\n——深蓝",
+              "跑得快不一定赢，老跌跟头才是成功。\n\n——8848",
+              "穿山甲到底说了什么？\n\n——暴走大事件",
+              "为什么要把眼影涂得那么红——可能是原来的样子太亲切了吧。\n\n——匿名",
+              "今天地铁上明显少了很多人。\n\n——网易云音乐热评",
+              "真正要分开的两个人，连“分手”二字都是多余的，因为殊途同归。\n\n——螚安Vivienne",
+              "前路还很长，我会越来越好，你也不会差。我们各自珍重。\n\n——互联网",
+              "想留的人却总难留，想说的话都到嘴边。\n\n——互联网",
+              "労働者の命は何よりも大切です。\n\n——Internet",
+              "人生真是讽刺，一个人竟然可以变成自己曾经最讨厌的样子。\n\n——流浪记",
+              "我怕音乐，它总是让我想起一些不该想的事。他总是会让旧伤复发。\n\n——古龙",
+              "我好累啊，我终于变成了自己当初最讨厌的样子。\n\n——华子我想你",
+              "一天很短，开心了就笑，不开心了就过会儿再笑。\n\n——读者",
+              "你看这个碗他又大又圆~\n\n——Kris Wu",
+              "你看这个面他又长又宽~\n\n——Kris Wu",
+              "如果不被畏惧，神又何以为神。\n\n——网易云音乐",
+              "这个世界上没有忽然崩溃的感情，只有压弯骆驼的最后一根稻草。\n\n——知乎匿名用户",
+              "爱永远不是在乎，而是正确的表达。\n\n——知乎用户肥叔",
+              "大多数人高估了他们一天能做的事，但低估了他们一年能做的事。\n\n——阮一峰的博客",
+              "牵着你手的时候，世界属于我。\n\n——啦啦啦种太阳",
+              "如果必须要失去，那么不如一开始就不曾拥有。\n\n——知乎用户尚守晨",
+              "花开如火，也如寂寞。\n\n————顾城",
+              "比起担心会后悔而什么都不做，还不如做完了再去后悔。\n\n——网络；忘记在哪看到的了",
+              "我们各自努力，最高处见。\n\n——知乎",
+              "你只需看着别人精彩，老天对你另有安排\n\n——春天",
+              "有钱人的生活，往往就是这么朴实无华，且枯燥。\n\n——朱一旦的枯燥生活",
+              "还有问题想知道答案……但我已经是看过最多星星的一只兔子了！\n\n——新浪微博",
+              "斯人若彩虹，遇上方知有。\n\n——怦然心动",
+              "鱼与熊掌不可兼得，唯独穷和单身可以\n\n——皮皮虾",
+              "百般乐器，唢呐为王；不是升天，就是拜堂。\n\n——一个转身的距离",
+              "鞭炮再响，可哪有我想你那么想\n\n——一个转身的距离",
+              "连我自己都轻视自己的话，谁来夸奖我啊，只有我了，舍我其谁。\n\n——笹木咲",
+              "一生败在太没钱，不敢爱她太明显。\n\n——内涵段子TV",
+              "胸中有丘壑，立马镇山河。\n\n——热血",
+              "任何一个伟大的目标，都有一个微不足道的开始\n\n——洛谷",
+              "再凶的男孩子，绑鞋带还不是要系蝴蝶结。\n\n——签名",
+              "这个社会一直在淘汰有学历的人，但是不会淘汰有学习力的人。\n\n——Mr96",
+              "新鲜感是和旧人去体验新事物，不是和新人去循环旧事物。\n\n——微博",
+              "犹豫就会败北，果断就会白给。\n\n——网友",
+              "听闻远方有你，动身跋涉千里；我吹过你吹过的风，这算不算相拥。\n\n——抖音",
+              "死去的人不需要花。被花所拯救的是留下来的人。\n\n——bgm.tv",
+              "以前喜欢一个人，现在喜欢一个人。\n\n——QQ音乐热评",
+              "因为无能为力，所以顺其自然。因为心无所恃，所以随遇而安。\n\n——未知",
+              "人的伟大之处是在于面对困难的时候还能摆出崇高的姿态。\n\n——超级教师",
+              "你是我羽翼下的风。\n\n——Siri",
+              "你站在高处，就少往下看。\n\n——b站评论",
+              "愿你的青春如花般绽放。\n\n——QQ空间",
+              "路为纸，地成册，行做笔，心当墨。\n\n——CCTV9",
+              "你知道什么叫幸福嘛？幸福就是拍拍手。\n\n——哔哩哔哩",
+              "我拯救了全世界，全世界却抛弃了我。\n\n——哔哩哔哩",
+              "改革不停顿，开放不止步。\n\n——习近平总书记改革开放金句",
+              "只要我足够穷，就没有什么能够诱惑我。\n\n——原创",
+              "生活中寻找文艺的过程也是一种文艺。\n\n——网友",
+              "爱才应该是刺中好人的唯一的剑，是恶人能佩上的唯一的花。\n\n——微博",
+              "行走于苍穹之上，将星空献给你。\n\n——scp-cn-027",
+              "有些父母宁愿相信不真实的营销号，也不愿意相信自己的孩子。\n\n——Bilibili",
+              "听都没听说过的事，假装听懂、明白是一件很失礼的事情。\n\n——令人心动的offer",
+              "这个社会歧视女性，也歧视男性。本质上来说，这个世界歧视弱者。\n\n——硬核的半佛仙人",
+              "逆着光行走，任风吹雨打。\n\n——起风了",
+              "其实结束并不是真正的结束，而是美好的开始。\n\n——bilibili",
+              "我们最终都要远行，最终都要跟稚嫩的自己告别。\n\n——佚名",
+              "一个人在沙漠的机场，等一艘开往亚特兰蒂斯的船。\n\n——佚名",
+              "你可不是什么普通女孩，你是我的女孩。\n\n——贴吧",
+              "从来就没有什么失败的人，只有半途而废的人。\n\n——锤子科技发布会",
+              "爵士乐响起之时便是吉翁覆灭之日！\n\n——机动战士高达雷霆宙域",
+              "予力众生，成就不凡。\n\n——Microsoft",
+              "生命的遗产是对知识的更新。\n\n——B站 知乎 用户YJango",
+              "我已经很乖了，自己把全部的委屈和心酸都宣泄在黑夜里。\n\n——网易云",
+              "往事真的不堪回首吗？\n\n——Ajiang's Blog",
+              "我命由我不由天，吴钩弯，展锋寒。\n\n——原创",
+              "用代码表达言语的魅力，用代码书写山河的壮丽。\n\n——一言开发者中心",
+              "这雨生于天，死于地，中间的过程就是人生。\n\n——仙逆",
+              "人亡则死，心亡则忘。\n\n——仙逆",
+              "少几分执着，多一些洒脱。\n\n——求魔",
+              "我眼中的世界，你们看不到。\n\n——求魔",
+              "一如软件深似海，头发从此是路人！\n\n——码农",
+              "满堂花醉三千客，一剑霜寒十四州。\n\n——我只想安兴休仙",
+              "背影要显得很高大，才够真实的自己躲在自己的阴影下。\n\n——弱智吧",
+              "我们执着于寻找对方缺少的品质，真是太傻了。\n\n——面纱",
+              "恋爱是为了开心，选择不爱也是。\n\n——《佚名者录》",
+              "少年与爱永不老去，即便披荆斩棘，丢失怒马鲜衣。\n\n——莫峻",
+              "现实与理想相差了十万八千里,我马不停蹄,却也鞭长莫及。\n\n——听《稻香》时的一些感慨",
+              "就此拂衣去，水覆旧荣径。\n\n——柒年志",
+              "嘴里塞满无知的梦想，醉了就吐一地闪光。\n\n——诗歌维基",
+              "我当然不会试图摘月，我要月亮奔我而来。\n\n——黛丽·赫本",
+              "挑战自我，不进则退。\n\n——Dzxium-DZX组",
+              "故事不是人生指南，你喜欢，可能只是你遇过。\n\n——杂乱无章",
+              "Yesterday you said tomorrow.\n\n——NIKE广告",
+              "趁天空不注意，劫持一点晚霞送给你。\n\n——评论",
+              "缘起，我在人群中看你；缘灭，我看你在人群中。\n\n——快手",
+              "尊严，只在剑锋之上；真理，只在大炮射程之内！\n\n——艾跃进教授",
+              "梧高凤必至，花香蝶自来。\n\n——百度",
+              "远赴人间惊鸿宴，一睹大唐盛世颜。\n\n——杂句",
+              "我们现在所做的，只是自认为是动态规划的贪心罢了。\n\n——博客园",
+              "天赋不能带来的东西，努力或许可以。\n\n——青春杂货铺",
+              "绕远的路，总能看见更美的风景。\n\n——洛谷",
+              "人本身可以是聚光灯，我自己可以就是发光体。\n\n——时代少年团",
+              "就算未曾拥有，也要满怀期待。\n\n——抖音",
+              "一种事物，一种感情，一旦失衡，就会失去它原来该有的样子。\n\n——失衡(我的世界地图)",
+              "我不知道将去何方，但我已在路上。\n\n——千与千寻",
+              "在东北挺好的，但是很快秋天就要来了，再不走就冷了。\n\n——贴吧",
+              "总有一些东西，要用消失来证明珍贵。\n\n——B站",
+              "落尽红缨君不见，轻绘梨花泪沾衣。\n\n——龙族",
+              "就算是阴雨天，晾在阳台上的衣服，也会有干的时候。\n\n——是老胡没错",
+              "被风吹散的思念，卷起不羁的时间。\n\n——霸气句子",
+              "你的世界，我进不去。我的未来，你也不必参与。\n\n——霸气句子",
+              "辉煌时刻不常有，能装多久是多久。\n\n——网络评论",
+              "舌头无骨却是伤人最深。\n\n——快手评论",
+              "你很朴实＝你可以无偿为我工作而且不抱怨。\n\n——快手评论",
+              "在我单枪匹马的背后，是爱我的千军万马。\n\n——黛西",
+              "懵懂少年，不知天涯多远。\n\n——佚",
+              "不是消失的太阳，也没多少的力量，仍会尽力地发光。\n\n——草神disco",
+              "双向奔赴，丝线重合，我们仰头探望，便是树状星辰。\n\n——Xor Tree",
+              "要成为光，因为有怕黑的人。\n\n——现实",
+              "梦想是远方的太阳，虽远却充满光芒。\n\n——谷爱凌",
+              "愿你历尽千帆，归来仍是少年.\n\n——盛夏",
+              "分手了就是分手了好聚好散大家都各自安好就好了。\n\n——童锦程",
+              "这世界上没有坏女人和坏男人只有喜欢你的人和不喜欢你的人。\n\n——童锦程",
+              "思念悬枝，月影迟迟。\n\n——小红书",
+              "你是我最真模样，从来不曾遗忘。\n\n——唱给雅音宫羽",
+              "就算被世界遗忘，我也会陪在你的身旁。\n\n——唱给雅音宫羽",
+              "月影积陈春秋，垣壁剥落冬夏。\n\n——小红书",
+              "团结，勇气和绝不动摇的忠诚是人类最大的优点！\n\n——动物园规则怪谈",
+              "世间万般变化，都改变不了我的心。\n\n——校园",
+              "阳光照在海面，我也归于大海。\n\n——刘学州",
+              "酸甜苦辣咸，五味调和，共存相生，百味纷呈。\n\n——2019年高考卷作文",
+              "不会用怎么办？首先不要慌张，打开文档看看。\n\n——Waddle编辑器",
+              "我们生活在大地上，但我们的梦想超越天空。\n\n——BV1Ci4y1u7LW",
+              "所以蜡烛少点，人天真点，有事也并不是什么坏事。\n\n——魔族王女被俘了？抱歉我演的",
+              "有时候你必须在现实中取关别人。\n\n——生活",
+              "藏巧于拙，寓快于慢。\n\n——陈亮舟",
+              "你曾经来过这里。\n\n——The Backrooms",
+              "当人觉得自己看不到前途时，其实已经看到了前途。\n\n——犇犇(洛谷动态)",
+              "有的人用死亡治愈童年，有的人用半生却弥补不了遗憾。\n\n——归期2656",
+              "我们都是人生的盲人，摸着名为世界的大象。\n\n——弱智吧",
+              "没有伤痕累累，哪来皮糙肉厚，英雄自古多磨难。\n\n——华为"
           };
           static int g_fallback_idx = 0;
 
@@ -631,8 +827,11 @@ jobs:
           static long g_txt_start_ms = 0;
           static int g_netdiag_dumped = 0;
           static int g_warm_logged = 0;
-          static time_t g_last_text_try = 0;
-          static time_t g_last_fetch_try = 0;
+          static long g_last_text_try = 0;    /* 单调毫秒，见 prog_ms() */
+          static long g_last_fetch_try = 0;
+          static long g_start_ms = 0;          /* 程序启动时刻（单调），所有 t= 日志的零点 */
+          static int g_txt_is_refresh = 0;     /* 本轮短句走的是首屏还是刷新 */
+          static int g_txt_fail = 0;           /* 上一轮短句是否失败 */
           static drmModeCrtc *g_saved_crtc = NULL;
 
           /* ★ 新增：第 2 页 modem 信息预取标志 */
@@ -676,6 +875,13 @@ jobs:
               struct timespec ts;
               clock_gettime(CLOCK_MONOTONIC, &ts);
               return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+          }
+
+          /* 程序启动至今的毫秒数。所有间隔、时长、超时都用它，不碰墙钟：
+           * 这块板 RTC 不走时，开机校时会把 time() 一次跳过一整天（实测 +23h47m），
+           * 用 time() 算 elapsed 会让动画判定"已到点"而直接收尾。 */
+          static long prog_ms(void) {
+              return now_ms() - g_start_ms;
           }
 
           void sleep_ms(int ms) {
@@ -1963,11 +2169,12 @@ jobs:
                   }
               }
               if (g_txt_pid == 0) {
-                  pid_t p = spawn_quote("/tmp/.ht.new", HITOKOTO_CACHE,
-                                        access(HITOKOTO_CACHE, R_OK) != 0);
+                  int first = (access(HITOKOTO_CACHE, R_OK) != 0);
+                  pid_t p = spawn_quote("/tmp/.ht.new", HITOKOTO_CACHE, first);
                   if (p > 0) {
                       g_txt_pid = p;
                       g_txt_start_ms = now_ms();
+                      g_txt_is_refresh = !first;
                   }
               }
           }
@@ -1984,6 +2191,7 @@ jobs:
               if (p > 0) {
                   g_txt_pid = p;
                   g_txt_start_ms = now_ms();
+                  g_txt_is_refresh = 0;
               }
           }
 
@@ -2030,14 +2238,17 @@ jobs:
               if (now_up == up) return;
               up = now_up;
               if (!now_up) { logmsg("net: 默认路由消失"); return; }
-              logmsg("net: 默认路由出现（%s），立即补抓", iface);
               if (access(BG_CACHE, R_OK) != 0) {
                   if (g_fetch_pid == 0) {
-                      g_last_fetch_try = time(NULL);
+                      g_last_fetch_try = now_ms();
+                      logmsg("net: 默认路由出现（%s），背景图缺失，立即补抓", iface);
                       fetcher_start();
                   }
               } else if (access(HITOKOTO_CACHE, R_OK) != 0) {
+                  logmsg("net: 默认路由出现（%s），短句缺失，立即补一句", iface);
                   text_start();
+              } else {
+                  logmsg("net: 默认路由出现（%s），图文都在，不重复抓取", iface);
               }
           }
 
@@ -2054,6 +2265,7 @@ jobs:
                   kill(*pid, SIGKILL);
                   waitpid(*pid, NULL, 0);
                   *pid = 0;
+                  if (strcmp(label, "txt") == 0) g_txt_fail = 1;
                   logmsg("fetch: %s 超过 %d 秒未返回，已强制中止", label, FETCH_HARD_SEC);
                   return;
               }
@@ -2070,6 +2282,7 @@ jobs:
               /* 退出码为 0 且缓存确实落盘，才算成功：只有 rc 不够，
                * mv 失败或者文件被截断过都会留下"成功但没图"的假象。 */
               ok = (code == 0 && dst && access(dst, R_OK) == 0);
+              if (strcmp(label, "txt") == 0) g_txt_fail = ok ? 0 : 1;
               if (ok) {
                   logmsg("fetch: %s 成功 用时 %.1fs", label, dur / 1000.0);
               } else {
@@ -2092,6 +2305,31 @@ jobs:
           }
 
           /* 返回 1 表示第 1 页需要重绘：背景图这批落定，或短句拿到了新文案。 */
+          /* 从内置池里按序取一条写进短句缓存，格式和抓来的一样（JSON），
+           * 这样 fetch_hitokoto() 的解析路径完全不用改。 */
+          static int quote_pool_next(const char *dst) {
+              const char *src = FALLBACK_TEXTS[g_fallback_idx % FALLBACK_COUNT];
+              const char *sep;
+              char body[256] = {0}, from[128] = {0};
+              FILE *f;
+              g_fallback_idx = (g_fallback_idx + 1) % FALLBACK_COUNT;
+              sep = strstr(src, POOL_SEP);
+              if (sep) {
+                  size_t n = (size_t)(sep - src);
+                  if (n >= sizeof(body)) n = sizeof(body) - 1;
+                  memcpy(body, src, n);
+                  body[n] = '\0';
+                  snprintf(from, sizeof(from), "%s", sep + strlen(POOL_SEP));
+              } else {
+                  snprintf(body, sizeof(body), "%s", src);
+              }
+              f = fopen(dst, "wb");
+              if (!f) return -1;
+              fprintf(f, "{\"hitokoto\":\"%s\",\"from\":\"%s\"}\n", body, from);
+              fclose(f);
+              return 0;
+          }
+
           static int fetcher_poll(void) {
               int changed = 0;
               int bg_was = (g_fetch_pid > 0);
@@ -2100,7 +2338,17 @@ jobs:
               reap_or_kill(&g_fetch_pid, g_fetch_start_ms, "bg", BG_CACHE);
               reap_or_kill(&g_txt_pid, g_txt_start_ms, "txt", HITOKOTO_CACHE);
               if (bg_was && g_fetch_pid == 0) changed = 1;
-              if (txt_was && g_txt_pid == 0 && access(HITOKOTO_CACHE, R_OK) == 0) changed = 1;
+              if (txt_was && g_txt_pid == 0) {
+                  if (g_txt_fail && g_txt_is_refresh) {
+                      /* 刷新那句走跨境，实测 20 秒都拿不回来；用内置池顶上，
+                       * 别让链路问题表现成"句子永远不动"。 */
+                      if (quote_pool_next(HITOKOTO_CACHE) == 0) {
+                          logmsg("fetch: txt 刷新失败，改用内置语句池顶替一条");
+                          g_txt_fail = 0;
+                      }
+                  }
+                  if (access(HITOKOTO_CACHE, R_OK) == 0) changed = 1;
+              }
               return changed;
           }
 
@@ -2823,7 +3071,7 @@ jobs:
               draw_page(d, cur_page);
               bl_screen_on();
               g_evq_n = 0;                      /* 清空积压事件，唤醒这一下不触发任何操作 */
-              *last_refresh = time(NULL);
+              *last_refresh = now_ms();
               return cur_page;
           }
 
@@ -2843,6 +3091,7 @@ jobs:
 
           int main(int argc, char *argv[]) {
               const char *drm_device;
+              g_start_ms = now_ms();
               tz_init();
               drm_device = (argc > 1) ? argv[1] : "/dev/dri/card1";
               drmModeRes *res;
@@ -2854,13 +3103,12 @@ jobs:
               int fd, i;
               size_t frame_size;
               long total_frames, total_duration_frames, frame_count;
-              time_t start_time;
               int cur;
               int touch_fd, cur_page;
               disp_t d;
-              time_t last_refresh;
+              long last_refresh;
               int screen_off_state = 0;
-              time_t no_client_since = 0, last_client_check = 0;
+              long no_client_since = 0, last_client_check = 0;
               long last_activity_ms, last_drag_draw_ms = 0;
               long anim_fetch_ms = 0;
               int tail_announced = 0;
@@ -2911,10 +3159,9 @@ jobs:
               cur = 1;
               frame_count = 1;
               tail_announced = 0;
-              start_time = time(NULL);
               while (frame_count < total_duration_frames && g_running) {
                   long fi;
-                  long elapsed = (long)difftime(time(NULL), start_time);
+                  long elapsed = prog_ms() / 1000;   /* 与日志 t= 同一零点 */
                   if (elapsed >= DURATION) {
                       /* ★ 续尾：到点时图还没抓到，就不急着切到信息屏。动画是循环视频，
                        * 继续播与定格在最后一帧的观感完全不同；这里是唯一能让"动画结束"
@@ -2976,7 +3223,7 @@ jobs:
               /* ★ 链路通常在开机 35~40 秒才 up，动画刚结束时再补发一次抓取，
                * 让下面的收尾等待有机会拿到真正的图文。 */
               if (g_fetch_pid == 0 && access(BG_CACHE, R_OK) != 0) {
-                  g_last_fetch_try = time(NULL);
+                  g_last_fetch_try = now_ms();
                   fetcher_start();
               }
 
@@ -2984,7 +3231,7 @@ jobs:
                * 若仍在途就再等 FIRST_WAIT_MS；超时立刻用缓存/兜底文案出首帧，
                * 抓取完成后主循环里的 fetcher_poll 会自动重绘第 1 页。 */
               logmsg("startup: 动画结束 t=%lds eth1=%d 背景=%d 抓取次数=%d",
-                     (long)difftime(time(NULL), start_time),
+                     prog_ms() / 1000,
                      access("/sys/class/net/" ANIM_TAIL_NIC, F_OK) == 0,
                      access(BG_CACHE, R_OK) == 0, g_fetch_tries);
               logmsg("startup: 等待在途抓取（上限 %d ms）...", FIRST_WAIT_MS);
@@ -3000,7 +3247,7 @@ jobs:
                      (g_fetch_pid > 0) ? "仍在进行" : "已结束");
 
               draw_page(&d, cur_page);
-              last_refresh = time(NULL);
+              last_refresh = now_ms();
               last_activity_ms = now_ms();
 
               /* ★ 首帧已上屏再采集 modem 信息：此时屏幕显示的是第 1 页，
@@ -3102,7 +3349,7 @@ jobs:
                                           uil_level_to_ui(g_bl_level, BL_MIN_LEVEL, g_bl_max);
                                   if (cur_page == PAGE_DEVICE) g_rb_permille = 0;
                                   page_show(&d, cur_page);
-                                  last_refresh = time(NULL);
+                                  last_refresh = now_ms();
                               }
                           }
                           break;
@@ -3122,16 +3369,16 @@ jobs:
                   /* ---- 第 1 页网络抓取完成 → 重绘 ---- */
                   if (fetcher_poll() && cur_page == PAGE_HITOKOTO && !screen_off_state) {
                       draw_page(&d, PAGE_HITOKOTO);
-                      last_refresh = time(NULL);
+                      last_refresh = now_ms();
                   }
 
                   {
-                      time_t tnow = time(NULL);
+                      /* 时间基准统一用单调时钟：这块板 RTC 不走时，开机校时会让墙钟一次跳过一整天 */
 
                       /* ---- 客户端检测 / 息屏 ---- */
-                      if (tnow - last_client_check >= CLIENT_CHECK_SEC) {
+                      if (now_ms() - last_client_check >= (long)CLIENT_CHECK_SEC * 1000L) {
                           int clients;
-                          last_client_check = tnow;
+                          last_client_check = now_ms();
                           clients = count_clients();
                           if (clients > 0) {
                               no_client_since = 0;
@@ -3145,8 +3392,8 @@ jobs:
                                          clients, cur_page + 1);
                               }
                           } else if (!screen_off_state) {
-                              if (no_client_since == 0) no_client_since = tnow;
-                              if (tnow - no_client_since >= SCREEN_OFF_DELAY) {
+                              if (no_client_since == 0) no_client_since = now_ms();
+                              if (now_ms() - no_client_since >= (long)SCREEN_OFF_DELAY * 1000L) {
                                   /* 先关背光（瞬间变暗，用户看不到中间态），
                                    * 再把全黑帧刷进 GRAM：面板供电常开、GRAM 会保留内容，
                                    * 万一背光被意外点亮也只会看到纯黑。 */
@@ -3166,9 +3413,9 @@ jobs:
                       /* ---- 背景图缺失时重试抓取 ---- */
                       if (cur_page == PAGE_HITOKOTO && g_fetch_pid == 0 &&
                           !screen_off_state && access(BG_CACHE, R_OK) != 0 &&
-                          tnow - g_last_fetch_try >=
-                          ((now < 300000L) ? 10 : 30)) {  /* 启动 5 分钟内 10 秒重试，稳定后 30 秒 */
-                          g_last_fetch_try = tnow;
+                          now - g_last_fetch_try >=
+                          ((prog_ms() < 300000L) ? 10000L : 30000L)) {  /* 启动 5 分钟内 10 秒重试，稳定后 30 秒 */
+                          g_last_fetch_try = now;
                           fetcher_start();
                       }
 
@@ -3178,16 +3425,16 @@ jobs:
                        * （掉线重拨、链路晚到都算），net_state_tick() 会立刻补一次，
                        * 不必等 15 分钟定时刷新。 */
                       if (cur_page == PAGE_HITOKOTO && !screen_off_state &&
-                          now < TEXT_RETRY_WINDOW_MS &&
+                          prog_ms() < TEXT_RETRY_WINDOW_MS &&
                           g_txt_pid == 0 && access(HITOKOTO_CACHE, R_OK) != 0 &&
-                          tnow - g_last_text_try >= TEXT_RETRY_GAP_SEC) {
-                          g_last_text_try = tnow;
+                          now - g_last_text_try >= (long)TEXT_RETRY_GAP_SEC * 1000L) {
+                          g_last_text_try = now;
                           text_start();
                       }
 
                       /* ---- 定时刷新 ---- */
-                      if (!screen_off_state && (time_t)(tnow - last_refresh) >=
-                          ((cur_page == PAGE_HITOKOTO) ? (time_t)REFRESH_SEC : (time_t)INFO_REFRESH_SEC)) {
+                      if (!screen_off_state && (now_ms() - last_refresh) >=
+                          (long)((cur_page == PAGE_HITOKOTO) ? REFRESH_SEC : INFO_REFRESH_SEC) * 1000L) {
                           if (cur_page == PAGE_HITOKOTO) {
                               logmsg("refresh: 定时刷新，后台换图换句（跨境源，慢不影响显示）");
                               fetcher_start();
@@ -3196,7 +3443,7 @@ jobs:
                               g_modem_ready = 0;
                               draw_page(&d, PAGE_MODEM);
                           }
-                          last_refresh = tnow;
+                          last_refresh = now_ms();
                       }
                   }
 
@@ -3207,7 +3454,7 @@ jobs:
                       g_rb_permille = 0;
                       cur_page = PAGE_HITOKOTO;
                       page_show(&d, cur_page);
-                      last_refresh = time(NULL);
+                      last_refresh = now_ms();
                       last_activity_ms = now_ms();
                       logmsg("idle: 非首页静止 %d 秒，自动返回首页", HOME_TIMEOUT_MS / 1000);
                   }
@@ -3382,8 +3629,9 @@ jobs:
                           短句取今日诗词（0 秒）；超时 HTTP_TIMEOUT 默认 8 秒；
                           刷新（图已上屏，换图换句在后台做）走跨境源 ——
                           背景图 picsum.photos、短句一言，快慢都不影响观感，
-                          超时 REFRESH_TIMEOUT 默认 20 秒，失败就保持原内容，
-                          下一个刷新周期再试。
+                          超时 REFRESH_TIMEOUT 默认 25 秒（实测跨境 5~26 秒，
+                          20 秒会丢掉三成）；图失败就保持原图等下一个周期，
+                          句子失败则从内置语句池取一条顶上——每 15 分钟照样在变。
                           实测跨境到 Cloudflare 下载 300 字节要 5~26 秒且会整段
                           卡死，所以它只能做刷新，不能做首屏。
                           前 ANIM_FETCH_START 秒（默认 30）一个请求都不发——实测 eth1
@@ -3398,6 +3646,10 @@ jobs:
                           续尾期间同样连续抓，最多续 ANIM_TAIL_MAX 秒（默认 40），
                           仍无图才退回兜底页；仅当 /sys/class/net/eth1 已存在（模组
                           枚举成功）时才续尾，模组都没出现就直接进兜底页
+            时间基准     所有时长、间隔、超时判断都走 CLOCK_MONOTONIC（prog_ms/now_ms），
+                          只有日志行首的时分秒用墙钟。这块板 RTC 不走时，开机时
+                          NTP 会把墙钟一次跳过一整天（实测 +23h47m），若拿 time()
+                          算动画进度，校时那一帧 elapsed 会直接越界、动画被提前掐断
             首帧         动画结束后补发一次抓取，最多再等 FIRST_WAIT_MS（默认 1500ms）；
                           抓取未完成则先用缓存/兜底文案上屏，完成后自动重绘；
                           短句缺失时前 3 分钟每 5 秒补抓一次，过了窗口就停
@@ -3441,12 +3693,14 @@ jobs:
             链路监测    每秒读一次 /proc/net/route，只要出现非 br-lan 的默认路由
                         就认为已联网（不看接口名——4_1/4_2/wwan0 都是动态的）。
                         只在"无 → 有"跳变时动作：图缺补图，图在只缺文案就只补文案，
-                        日志记 net: 默认路由出现（eth1），立即补抓。掉线重拨、
+                        日志按实际情况分三种：背景图缺失才记"立即补抓"、只缺
+                        短句记"立即补一句"、图文都在记"不重复抓取"。掉线重拨、
                         开机链路晚到都能第一时间反映，不必等 15 分钟定时刷新。
             抓取报错    cat /tmp/.drm_bg.err /tmp/.drm_txt.err（每次抓取覆盖写；
                         rc=4 = 连接失败或超时，rc=5 = 证书错误，rc=8 = 服务器返回错误，
                         bad address=解析失败）；单次超过 FETCH_HARD_SEC（默认 25 秒）
-                        未返回会被强制中止并记一行。
+                        未返回会被强制中止并记一行（默认 30 秒，必须大于
+                        REFRESH_TIMEOUT，否则自己先把 wget 杀掉）。
                         启动时会记录背光节点/量程/生效 level、触摸设备与 ABS 量程映射，
                         退出时记录"抬手兜底次数/事件队列溢出次数"。
             亮度配置    cat /etc/config/drm_play_arm64
@@ -3477,3 +3731,4 @@ jobs:
             99-bootanim
             drm_ui_logic.h
             INSTALL.txt
+#（注：内容由AI生成）
